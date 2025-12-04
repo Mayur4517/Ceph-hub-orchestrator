@@ -1,0 +1,139 @@
+.web-terminal-container {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: 100vw;
+  height: 50vh;
+  background: #000000;
+  border-top: 2px solid #333;
+  box-shadow: 0 -4px 32px rgba(0, 0, 0, 0.8);
+  display: flex;
+  flex-direction: column;
+  z-index: 9999;
+  overflow: hidden;
+  transition: height 0.1s ease;
+}
+
+.terminal-resize-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+  background: transparent;
+  z-index: 10;
+}
+
+.terminal-resize-handle:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid #666;
+}
+
+.terminal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: #1a1a1a;
+  border-bottom: 1px solid #333;
+}
+
+.terminal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #aaa;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.terminal-icon {
+  font-size: 14px;
+  color: #666;
+}
+
+.connection-status {
+  font-size: 8px;
+  margin-left: 4px;
+}
+
+.connection-status.connected {
+  color: #0dbc79;
+}
+
+.connection-status.disconnected {
+  color: #cd3131;
+  animation: blink 1s infinite;
+}
+
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0.3; }
+}
+
+.terminal-action-btn {
+  background: #2a2a2a;
+  border: 1px solid #444;
+  color: #aaa;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 4px 10px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  transition: all 0.2s;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.terminal-action-btn:hover {
+  background: #3a3a3a;
+  border-color: #666;
+  color: #fff;
+}
+
+.terminal-action-btn.terminal-close:hover {
+  background: #cd3131;
+  border-color: #cd3131;
+  color: #fff;
+}
+
+.terminal-body {
+  flex: 1;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.terminal-body .xterm {
+  height: 100%;
+  width: 100%;
+}
+
+.terminal-body .xterm-viewport {
+  overflow-y: auto !important;
+}
+
+/* Resizable terminal */
+.web-terminal-container.maximized {
+  height: 90vh;
+}
+
+.web-terminal-container.minimized {
+  height: 35vh;
+}
+
+/* Make terminal responsive */
+@media (max-width: 768px) {
+  .web-terminal-container {
+    height: 60vh;
+  }
+  
+  .web-terminal-container.maximized {
+    height: 85vh;
+  }
+}

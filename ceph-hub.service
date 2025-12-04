@@ -1,0 +1,20 @@
+[Unit]
+Description=Ceph Hub Backend Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/ceph-hub/backend
+ExecStart=/usr/bin/node index.js
+Restart=on-failure
+RestartSec=10
+StandardOutput=append:/tmp/backend.log
+StandardError=append:/tmp/backend.log
+
+# Environment variables (optional)
+# Environment="PORT=4000"
+# Environment="BEARER_TOKEN=your-secret-token"
+
+[Install]
+WantedBy=multi-user.target

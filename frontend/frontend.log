@@ -1,0 +1,35 @@
+nohup: ignoring input
+
+> combined-app@0.0.0 dev
+> vite --host 0.0.0.0
+
+10:42:54 AM [vite] (client) Re-optimizing dependencies because lockfile has changed
+
+  VITE v7.2.4  ready in 240 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: http://10.51.241.118:5173/
+  ➜  Network: http://10.88.0.1:5173/
+  ➜  Network: http://172.17.0.1:5173/
+10:45:26 AM [vite] (client) hmr update /src/App.jsx
+10:45:28 AM [vite] (client) hmr update /src/App.jsx
+10:45:47 AM [vite] (client) hmr update /src/App.jsx
+10:45:48 AM [vite] (client) hmr update /src/App.jsx
+12:41:59 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/Provision.jsx
+12:42:13 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/Provision.jsx
+12:42:24 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/SetupHost.jsx
+12:42:42 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-dashboard/src/components/ClustersView.jsx
+12:43:04 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-dashboard/src/components/ClusterTable.jsx
+12:43:29 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/AddHost.jsx
+12:43:47 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/Provision.jsx
+12:44:10 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/Provision.jsx
+12:44:12 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/Provision.jsx
+12:44:14 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/Provision.jsx
+12:44:25 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/Provision.jsx
+12:51:25 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/ClusterImages.jsx
+12:51:27 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/ClusterImages.jsx
+12:51:52 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/ClusterImages.jsx
+12:51:54 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/ClusterImages.jsx
+12:52:13 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/ClusterFromSpec.jsx
+12:52:15 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/ClusterFromSpec.jsx
+12:52:28 PM [vite] (client) hmr update /@fs/root/ceph-hub-all/ceph-hub-provision/src/components/Provision.jsx

@@ -1,0 +1,19 @@
+/* dashboard-overrides.css */
+
+/* Hide original Ceph branding if not caught by JS */
+.navbar-brand img {
+    display: none !important;
+}
+
+/* Style the navbar to match Zoho theme if needed */
+.navbar {
+    background-color: #1a1a1a !important;
+    /* Dark theme match */
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Ensure our injected logo looks good */
+.navbar-brand {
+    display: flex !important;
+    align-items: center;
+}

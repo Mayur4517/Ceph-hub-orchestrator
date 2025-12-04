@@ -1,0 +1,25 @@
+{
+    "name": "ceph-hub-backend",
+    "version": "1.0.0",
+    "description": "Node.js backend for Ceph Hub",
+    "main": "index.js",
+    "scripts": {
+        "start": "node index.js",
+        "dev": "SCRIPT_DIR=../../ceph-hub-scripts nodemon index.js"
+    },
+    "dependencies": {
+        "axios": "^1.6.2",
+        "cors": "^2.8.5",
+        "dotenv": "^16.3.1",
+        "express": "^4.18.2",
+        "http-proxy-middleware": "^3.0.5",
+        "https": "^1.0.0",
+        "node-pty": "^1.0.0",
+        "redis": "^5.10.0",
+        "socket.io": "^4.8.1",
+        "ssh2": "^1.15.0"
+    },
+    "devDependencies": {
+        "nodemon": "^3.1.11"
+    }
+}

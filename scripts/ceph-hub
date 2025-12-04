@@ -1,0 +1,405 @@
+#!/bin/bash
+#
+# ceph-hub: Multi-Ceph Cluster Management Tool
+# This is a standalone script, executable from anywhere.
+# This version includes a professional 'man-style' help page.
+
+# --- Exit on error ---
+set -e
+
+# --- Configuration ---
+ADMIN_USER="root"
+INVENTORY_FILE="/root/.ceph-hub-inventory"
+SSH_KEY_PATH="/root/.ssh/id_rsa"
+
+# --- Helper Function ---
+# This new function uses 'cat <<EOF' to print a clean,
+# multi-line help message, just like a real 'man' page.
+show_help() {
+cat <<EOF
+NAME
+    ceph-hub - A Multi-Ceph Cluster Management Tool
+
+SYNOPSIS
+    ceph-hub [GLOBAL-OPTIONS] <COMMAND> [ARGS...]
+    ceph-hub [GLOBAL-OPTIONS] <cluster-name> <ceph-command...>
+
+DESCRIPTION
+    A command-line tool to provision, manage, and monitor multiple,
+    independent Ceph clusters from a single hub node.
+
+GLOBAL OPTIONS
+    --password <pass>
+        Provide a password for host setup (INSECURE: stores in history).
+        Used by 'setup-host', 'create', 'add-host', and 'import-cluster'.
+
+    --dashboard-user <user>
+        Set the initial dashboard username.
+        Used by 'create' and 'create-from-spec'.
+
+    --dashboard-pass <pass>
+        Set the initial dashboard password.
+        Used by 'create' and 'create-from-spec'.
+
+    --version <version>
+        Specify Ceph version to install (e.g., '19.2.3', '18.2.7', '17.2.9').
+        Used by 'create' and 'create-from-spec'.
+        (Default: 19.2.3 - Squid stable)
+
+    --image <image-name>
+        Force a specific container image (e.g., 'quay.io/ceph/ceph:v19.2.3').
+        Used by 'create' and 'create-from-spec'.
+        (Default: matches --version if specified)
+
+COMMANDS
+    setup-host <new-host> [password]
+        Automates ssh-copy-id to a new host.
+
+    import-cluster <cluster-name> <mgr-ip1> [mgr-ip2]...
+        Import an existing cluster into management.
+
+    create <cluster-name> <host1-ip> [host2-ip]...
+        Create a new cluster. Bootstraps on host1, then adds others.
+
+    create-from-spec <cluster-name> <spec-path> [args...]
+        Create a full multi-node cluster from a spec file.
+        Note: Hosts in spec file must be set up with 'setup-host' first.
+
+    add-host <cluster-name> <new-host>
+        Add a new host to an existing cluster (handles all keys and /etc/hosts).
+
+    apply-service <cluster-name> <host-name> <service1> [service2]...
+        Apply one or more services (mon, osd, mgr...) to a host.
+
+    rm-host <cluster-name> <host-name> [--offline] [--force]
+        Remove a host from a cluster. Drains, zaps disks, and removes.
+        --offline: Skip drain (for unreachable hosts)
+        --force: Force removal even if host is offline
+
+    delete <cluster-name>
+        Destroy and fully clean up a cluster from a node.
+
+    list
+        Show a formatted, live status of all managed clusters.
+
+    list-simple
+        (For scripts/UI) Show a simple, unformatted list of cluster names.
+
+    set-credential <cluster-name> <username> <password>
+        Store dashboard credentials for a cluster (required for monitoring).
+
+    overview <cluster-name>
+        Show a full monitoring dashboard for a single cluster (in JSON).
+
+    overview-all
+        Show a combined JSON dashboard for ALL clusters (from cache).
+
+    -h, --help
+        Show this help message.
+
+MANAGEMENT
+    <cluster-name> <ceph-command...>
+        Run any ceph command directly on a managed cluster.
+
+EXAMPLES
+    # Set up a new host (prompts for password)
+    ceph-hub setup-host 10.1.1.20
+
+    # Store credentials for a cluster
+    ceph-hub set-credential cluster-c admin secret123
+
+    # Create a new, single-node stable cluster
+    ceph-hub create cluster-c 10.1.1.20
+
+    # Create a 3-node "Tentacle" cluster with all credentials
+    ceph-hub --password "pass" --dashboard-user admin --dashboard-pass "pass" \
+             --image "quay.ceph.io/ceph-ci/ceph:main" \
+             create cluster-d 10.1.1.21 10.1.1.22 10.1.1.23
+
+    # Check the health of a managed cluster
+    ceph-hub cluster-c ceph -s
+
+    # Get a JSON report for all clusters (from 30s cache)
+    ceph-hub overview-all
+
+EOF
+}
+
+# --- Global Flag Parsing ---
+# This loop parses all global flags and exports them.
+export HUB_PASSWORD=""
+export HUB_DASHBOARD_USER=""
+export HUB_DASHBOARD_PASS=""
+export HUB_CEPH_IMAGE=""
+export HUB_CEPH_VERSION=""
+new_args=() # This will hold the "normal" arguments
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --password)
+            export HUB_PASSWORD="$2"
+            shift 2 # Consume the flag and its value
+            ;;
+        --dashboard-user)
+            export HUB_DASHBOARD_USER="$2"
+            shift 2
+            ;;
+        --dashboard-pass)
+            export HUB_DASHBOARD_PASS="$2"
+            shift 2
+            ;;
+        --image)
+            export HUB_CEPH_IMAGE="$2"
+            shift 2
+            ;;
+        --version)
+            export HUB_CEPH_VERSION="$2"
+            shift 2
+            ;;
+        *)
+            # This is not a global flag, add it to our list
+            new_args+=("$1")
+            shift # Consume this argument
+            ;;
+    esac
+done
+
+# We re-set the script's arguments ($@) to the new, clean list
+set -- "${new_args[@]}"
+# --- End Global Flag Parsing ---
+
+
+# --- Main Router ---
+# This checks the first *cleaned* argument
+case "$1" in
+    "-h" | "--help" | "") # Also show help if no command is given
+        show_help
+        exit 0
+        ;;
+        
+    "set-credential")
+        cluster_name=$2
+        username=$3
+        password=$4
+        if [ -z "$cluster_name" ] || [ -z "$username" ] || [ -z "$password" ]; then
+            echo "Error: Missing arguments for 'set-credential'" >&2
+            echo "Usage: ceph-hub set-credential <cluster-name> <username> <password>" >&2
+            exit 1
+        fi
+        # Create credentials file if not exists
+        touch /root/.ceph-hub-credentials
+        chmod 600 /root/.ceph-hub-credentials
+        
+        # Remove existing credential for this cluster if any
+        sed -i "/^${cluster_name}:/d" /root/.ceph-hub-credentials
+        
+        # Add new credential
+        echo "${cluster_name}:${username}:${password}" >> /root/.ceph-hub-credentials
+        echo "Credentials stored for cluster '$cluster_name'."
+        exit 0
+        ;;
+
+    "setup-host")
+        new_host=$2
+        if [ -z "$new_host" ]; then
+            echo "Error: Missing <new-host> for 'setup-host'" >&2
+            echo "Usage: ceph-hub setup-host <new-host-ip-or-name>" >&2
+            exit 1
+        fi
+        /usr/local/bin/setup-ceph-host.sh "$new_host"
+        exit $?
+        ;;
+
+    "import-cluster")
+        cluster_name=$2
+        all_hosts=("${@:3}")
+        if [ -z "$cluster_name" ] || [ ${#all_hosts[@]} -eq 0 ]; then
+            echo "Error: Missing arguments for 'import-cluster'" >&2
+            echo "Usage: ceph-hub import-cluster <cluster-name> <mgr-ip1> [mgr-ip2]..." >&2
+            exit 1
+        fi
+        # Pass HUB_PASSWORD to import script (it will export as HUB_PASSWORD for setup-host)
+        /usr/local/bin/import-ceph-cluster.sh "$cluster_name" "$HUB_PASSWORD" "${all_hosts[@]}"
+        exit $?
+        ;;
+
+    "create")
+        cluster_name=$2
+        all_hosts=("${@:3}")
+        if [ -z "$cluster_name" ] || [ ${#all_hosts[@]} -eq 0 ]; then
+            echo "Error: Missing arguments for 'create'" >&2
+            echo "Usage: ceph-hub create <cluster-name> <host1-ip> [host2-ip] [host3-ip] ..." >&2
+            exit 1
+        fi
+        /usr/local/bin/create-ceph-cluster.sh "$cluster_name" "${all_hosts[@]}"
+        exit $?
+        ;;
+
+    "create-from-spec")
+        cluster_name=$2
+        spec_file_path=$3
+        if [ -z "$cluster_name" ] || [ -z "$spec_file_path" ]; then
+            echo "Error: Missing arguments for 'create-from-spec'" >&2
+            echo "Usage: ceph-hub create-from-spec <cluster-name> <spec-path> [extra-bootstrap-args...]" >&2
+            exit 1
+        fi
+        /usr/local/bin/create-from-spec.sh "${@:2}"
+        exit $?
+        ;;
+
+    "delete")
+        cluster_to_delete=$2
+        if [ -z "$cluster_to_delete" ]; then
+            echo "Error: Missing <cluster-name> for 'delete'" >&2
+            echo "Usage: ceph-hub delete <cluster-name-to-delete>" >&2
+            exit 1
+        fi
+        /usr/local/bin/delete-ceph-cluster.sh "$cluster_to_delete"
+        exit $?
+        ;;
+
+    "add-host")
+        cluster_name=$2
+        new_host=$3
+        if [ -z "$cluster_name" ] || [ -z "$new_host" ]; then
+            echo "Error: Missing arguments for 'add-host'" >&2
+            echo "Usage: ceph-hub add-host <cluster-name> <new-host-ip-or-name>" >&2
+            exit 1
+        fi
+        /usr/local/bin/add-ceph-host.sh "$cluster_name" "$new_host"
+        exit $?
+        ;;
+
+    "apply-service")
+        cluster_name=$2
+        host_name=$3
+        services=("${@:4}")
+        
+        if [ -z "$cluster_name" ] || [ -z "$host_name" ] || [ ${#services[@]} -eq 0 ]; then
+            echo "Error: Missing arguments for 'apply-service'" >&2
+            echo "Usage: ceph-hub apply-service <cluster-name> <host-name> <service1> [service2]..." >&2
+            exit 1
+        fi
+        
+        /usr/local/bin/apply-ceph-services.sh "$cluster_name" "$host_name" "${services[@]}"
+        exit $?
+        ;;
+
+    "rm-host")
+        cluster_name=$2
+        host_to_remove=$3
+        if [ -z "$cluster_name" ] || [ -z "$host_to_remove" ]; then
+            echo "Error: Missing arguments for 'rm-host'" >&2
+            echo "Usage: ceph-hub rm-host <cluster-name> <host-name> [--offline] [--force]" >&2
+            exit 1
+        fi
+        # Pass remaining arguments (--offline, --force) to the script
+        /usr/local/bin/remove-ceph-host.sh "$cluster_name" "$host_to_remove" "${@:4}"
+        exit $?
+        ;;
+
+    "list-simple")
+        grep -vE "^#|^$" "$INVENTORY_FILE" | cut -d'=' -f1
+        exit $?
+        ;;
+
+    "list")
+        /usr/local/bin/list-ceph-clusters.sh
+        exit $?
+        ;;
+
+    "overview")
+        cluster_to_view=$2
+        if [ -z "$cluster_to_view" ]; then
+            echo "Error: Missing <cluster-name> for 'overview'" >&2
+            echo "Usage: ceph-hub overview <cluster-name>" >&2
+            exit 1
+        fi
+        # Read from cache instead of fetching fresh data
+        DATA=$(podman exec ceph-hub-redis redis-cli GET "ceph-hub:cache:all-clusters")
+        if [ -z "$DATA" ] || [ "$DATA" == "(nil)" ]; then
+            echo "{\"error\": \"Cache is empty. Please wait for data collection to complete.\"}"
+        else
+            # Extract the specific cluster from the cached data
+            echo "$DATA" | jq --arg cluster "$cluster_to_view" '.[] | select(.cluster_name == $cluster)'
+        fi
+        exit $?
+        ;;
+    
+    "overview-all")
+        # This is the "fast" command that reads from Redis
+        DATA=$(podman exec ceph-hub-redis redis-cli GET "ceph-hub:cache:all-clusters")
+        if [ -z "$DATA" ]; then
+            echo "[]" # Return empty JSON array if cache is empty
+        else
+            echo "$DATA"
+        fi
+        exit $?
+        ;;
+
+    *)
+        # --- Default: Run remote ceph command ---
+        cluster_name=$1
+        
+        quiet_mode=false
+        for arg in "$@"; do
+            if [ "$arg" == "json" ]; then
+                quiet_mode=true
+                break
+            fi
+        done
+        
+        if [ -z "$cluster_name" ]; then
+            echo "Error: No action or cluster name provided." >&2
+            show_help
+            exit 1
+        fi
+        
+        mgr_ip_list=$(grep "^${cluster_name}=" "$INVENTORY_FILE" 2>/dev/null | cut -d'=' -f2 || true)
+        if [ -z "$mgr_ip_list" ]; then
+            echo "Error: Cluster or action '$cluster_name' not found." >&2
+            echo "Run 'ceph-hub --help' to see available actions."
+            exit 1
+        fi
+        
+        OLD_IFS=$IFS
+        IFS=','
+        mgr_nodes=($mgr_ip_list)
+        IFS=$OLD_IFS
+        
+        bootstrap_node=""
+        for node in "${mgr_nodes[@]}"; do
+            [ "$quiet_mode" == "false" ] && echo "Trying $node..." >&2
+            
+            if ssh -n -i "$SSH_KEY_PATH" -o BatchMode=yes -o ConnectTimeout=2 "$ADMIN_USER@$node" "echo 'SSH OK'" >/dev/null 2>/dev/null; then
+                bootstrap_node=$node
+                [ "$quiet_mode" == "false" ] && echo "Connection successful to $node." >&2
+                break
+            fi
+        done
+
+        if [ -z "$bootstrap_node" ]; then
+            echo "Error: All manager nodes for '$cluster_name' are unreachable." >&2
+            echo "Checked: ${mgr_nodes[*]}" >&2
+            exit 1
+        fi
+
+        shift
+        if [ $# -eq 0 ]; then
+            echo "Error: No command provided for cluster '$cluster_name'." >&2
+            echo "Example: ceph-hub $cluster_name ceph -s" >&2
+            exit 1
+        fi
+
+        remote_command="$@"
+
+        [ "$quiet_mode" == "false" ] && echo "--- Executing on [$cluster_name] (via $bootstrap_node) ---" >&2
+        
+        # The final command's output goes to stdout
+        ssh -n -i "$SSH_KEY_PATH" "$ADMIN_USER@$bootstrap_node" "cephadm shell -- $remote_command"
+        
+        [ "$quiet_mode" == "false" ] && echo "--------------------------------------------------------" >&2
+        
+        exit $?
+        ;;
+esac

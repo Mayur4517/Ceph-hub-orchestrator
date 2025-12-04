@@ -1,0 +1,68 @@
+#!/bin/bash
+# Quick Fix Command for Authentication Errors
+# Run this if you encounter authentication issues with any cluster
+
+CLUSTER_NAME="$1"
+
+if [ -z "$CLUSTER_NAME" ]; then
+    echo "Usage: $0 <cluster-name>"
+    echo ""
+    echo "Available clusters:"
+    grep -v '^#' /root/.ceph-hub-inventory 2>/dev/null | cut -d'=' -f1
+    exit 1
+fi
+
+# Get cluster IP
+CLUSTER_IP=$(grep "^${CLUSTER_NAME}=" /root/.ceph-hub-inventory | cut -d'=' -f2 | cut -d',' -f1)
+
+if [ -z "$CLUSTER_IP" ]; then
+    echo "❌ Cluster '$CLUSTER_NAME' not found in inventory"
+    exit 1
+fi
+
+echo "🔧 Fixing authentication for cluster: $CLUSTER_NAME ($CLUSTER_IP)"
+echo ""
+
+# Step 1: Auto-configure credentials
+echo "1️⃣  Configuring credentials..."
+if /usr/local/bin/auto-configure-cluster-credentials.sh "$CLUSTER_NAME" "$CLUSTER_IP" admin 2>&1 | grep -q "Authentication successful"; then
+    echo "   ✅ Credentials configured"
+else
+    echo "   ⚠️  Could not auto-configure. Try manual setup."
+    exit 1
+fi
+
+# Step 2: Clear cache
+echo ""
+echo "2️⃣  Clearing token cache..."
+rm -f "/tmp/ceph-hub-tokens/${CLUSTER_NAME}.token"
+echo "   ✅ Token cleared"
+
+# Step 3: Refresh data
+echo ""
+echo "3️⃣  Refreshing cluster data..."
+/usr/local/bin/overview-all-clusters.sh 2>&1 | grep -q "Cache updated successfully"
+if [ $? -eq 0 ]; then
+    echo "   ✅ Cache refreshed"
+else
+    echo "   ⚠️  Cache refresh may have failed"
+fi
+
+# Step 4: Verify
+echo ""
+echo "4️⃣  Verifying fix..."
+POOL_TYPE=$(curl -s http://localhost:4000/api/cache/overview-all | jq -r ".[] | select(.cluster_name == \"$CLUSTER_NAME\") | .pools | type" 2>/dev/null)
+
+if [ "$POOL_TYPE" = "array" ]; then
+    echo "   ✅ Data structure is valid"
+    echo ""
+    echo "✅ Fix complete! Refresh your browser (Ctrl+F5) to see changes."
+else
+    echo "   ❌ Data structure still invalid: $POOL_TYPE"
+    echo ""
+    echo "Manual troubleshooting needed. Check:"
+    echo "  - Cluster is reachable: ssh root@$CLUSTER_IP"
+    echo "  - Dashboard is running: curl -k https://$CLUSTER_IP:8443/api/health"
+    echo "  - Credentials are correct: cat /root/.ceph-hub-credentials | grep $CLUSTER_NAME"
+    exit 1
+fi
