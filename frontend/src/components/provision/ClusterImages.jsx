@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Box, Typography, Button, Grid, Chip, IconButton, Collapse, TextField, Checkbox, FormControlLabel, Paper, Alert, Snackbar } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -7,6 +7,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import ImageWizard from './ImageWizard';
+import ResizableTerminal from './ResizableTerminal';
 
 const ClusterImages = ({ setSummaryContent }) => {
   const theme = useTheme();
@@ -22,6 +23,9 @@ const ClusterImages = ({ setSummaryContent }) => {
 
   // Image Wizard States
   const [wizardStep, setWizardStep] = useState(1);
+  const [useSpecFile, setUseSpecFile] = useState(false);
+  const [specFileContent, setSpecFileContent] = useState('');
+  const [specFileName, setSpecFileName] = useState('');
   const [imageConfig, setImageConfig] = useState({
     name: '', description: '', tags: [],
     cephVersion: '19.2.3', nodes: 3, networkMode: 'single', publicNetwork: '10.51.0.0/16', clusterNetwork: '', dashboardPort: 8443, monPort: 3300,
@@ -33,7 +37,8 @@ const ClusterImages = ({ setSummaryContent }) => {
       monitoring: { enabled: true, prometheus: true, grafana: true, alertmanager: true, nodeExporter: true },
       nfs: { enabled: false, instances: 1 },
       iscsi: { enabled: false, pool: '', apiPort: 5000 }
-    }
+    },
+    specFile: null // For spec file content
   });
 
   // Deploy from Image States
@@ -106,10 +111,19 @@ const ClusterImages = ({ setSummaryContent }) => {
     try {
       logToFile('=== Creating Cluster Image ===');
 
+      // Include spec file data if present
+      const payload = { config: imageConfig };
+      if (useSpecFile && specFileContent) {
+        payload.specFile = {
+          content: specFileContent,
+          fileName: specFileName || 'spec.yaml'
+        };
+      }
+
       const response = await fetch('/api/images', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ config: imageConfig })
+        body: JSON.stringify(payload)
       });
 
       if (!response.ok) {
@@ -144,34 +158,107 @@ const ClusterImages = ({ setSummaryContent }) => {
     clearTerminal();
 
     try {
-      logToFile('=== Deploying Cluster from Image ===');
+      logToFile('=== Deploying Cluster from Image ===\n');
+      logToFile(`Image: ${selectedImage.name}\n`);
+      logToFile(`New Cluster: ${deployConfig.clusterName}\n`);
+      logToFile(`Hosts: ${deployConfig.hosts.length} nodes\n`);
+      logToFile('='.repeat(80) + '\n\n');
 
-      const response = await fetch(`/api/images/${selectedImage.name}/deploy`, {
+      // Prepare hosts JSON - include passwords if provided
+      const hosts = deployConfig.hosts.map(h => ({
+        ip: h.ip,
+        hostname: h.hostname || h.ip.replace(/\./g, '-'),
+        password: deployConfig.samePassword ? deployConfig.commonPassword : (h.password || '')
+      }));
+
+      // Build command for streaming execution
+      const hostsJson = JSON.stringify(hosts);
+      const command = '/usr/local/bin/deploy-from-image.sh';
+      const args = [
+        '--image-name', selectedImage.name,
+        '--cluster-name', deployConfig.clusterName,
+        '--hosts', hostsJson,
+        '--dash-user', deployConfig.dashUser || 'admin',
+        '--dash-pass', deployConfig.dashPass || 'admin'
+      ];
+
+      // Set environment for password
+      const env = {};
+      if (deployConfig.samePassword && deployConfig.commonPassword) {
+        env.HUB_PASSWORD = deployConfig.commonPassword;
+      }
+
+      // Use streaming execution for real-time output
+      const response = await fetch('/api/exec/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          clusterName: deployConfig.clusterName,
-          dashUser: deployConfig.dashUser,
-          dashPass: deployConfig.dashPass,
-          hosts: deployConfig.hosts,
-          commonPassword: deployConfig.samePassword ? deployConfig.commonPassword : ''
+          command,
+          args,
+          env,
+          timeoutMs: 1800000 // 30 minutes for deployment
         })
       });
 
       if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.error || 'Deployment failed');
+        throw new Error(`HTTP error! status: ${response.status}`);
       }
 
-      const data = await response.json();
-      logToFile(data.output || 'Deployment started...');
+      // Process Server-Sent Events stream
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let exitCode = null;
 
-      logToFile('\nSuccess!');
-      showNotification(`Cluster "${deployConfig.clusterName}" deployed successfully!`, 'success');
-      setView('list');
+      while (true) {
+        const { done, value } = await reader.read();
+        
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop(); // Keep incomplete line in buffer
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const event = JSON.parse(line.slice(6));
+              
+              if (event.type === 'stdout') {
+                logToFile(event.data);
+              } else if (event.type === 'stderr') {
+                logToFile(`[STDERR] ${event.data}`);
+              } else if (event.type === 'exit') {
+                exitCode = event.code;
+                if (event.code === 0) {
+                  logToFile('\n' + '='.repeat(80) + '\n');
+                  logToFile('✅ Deployment Completed Successfully!\n');
+                  showNotification(`Cluster "${deployConfig.clusterName}" deployed successfully!`, 'success');
+                  setView('list');
+                  fetchImages(); // Refresh to show updated deployment count
+                } else {
+                  logToFile('\n' + '='.repeat(80) + '\n');
+                  logToFile(`❌ Deployment Failed (exit code: ${event.code})\n`);
+                  showNotification('Deployment failed', 'error');
+                }
+              } else if (event.type === 'error') {
+                logToFile(`❌ Error: ${event.data}\n`);
+                showNotification('Deployment error', 'error');
+              }
+            } catch (e) {
+              console.error('Failed to parse SSE event:', line, e);
+            }
+          }
+        }
+      }
+
+      if (exitCode === null) {
+        throw new Error('Deployment process did not complete properly');
+      }
+
     } catch (err) {
-      logToFile(`\nError: ${err.message}`);
-      showNotification('Deployment failed', 'error');
+      logToFile(`\n❌ Error: ${err.message}\n`);
+      showNotification(`Deployment failed: ${err.message}`, 'error');
     } finally {
       setIsTaskRunning(false);
     }
@@ -200,8 +287,8 @@ const ClusterImages = ({ setSummaryContent }) => {
     const nodeCount = selectedImage?.cluster_config?.nodes || selectedImage?.nodes || 1;
     
     return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 'calc(100vh - 200px)', overflowY: 'auto', paddingRight: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, backgroundColor: 'background.default', zIndex: 10, paddingBottom: 2 }}>
         <Typography variant="h4">Deploy Cluster from Image: {selectedImage?.name}</Typography>
         <Button variant="outlined" onClick={() => setView('list')} disabled={isTaskRunning}>Cancel</Button>
       </Box>
@@ -364,21 +451,24 @@ const ClusterImages = ({ setSummaryContent }) => {
           onCancel={() => { setView('list'); setWizardStep(1); }}
           isSubmitting={isTaskRunning}
           setSummaryContent={setSummaryContent}
+          useSpecFile={useSpecFile}
+          setUseSpecFile={setUseSpecFile}
+          specFileContent={specFileContent}
+          setSpecFileContent={setSpecFileContent}
+          specFileName={specFileName}
+          setSpecFileName={setSpecFileName}
         />
       )}
       {view === 'deploy' && renderDeployForm()}
 
-      {terminalOutput && (
-        <Paper sx={{ mt: 'auto', p: 2, bgcolor: '#1e1e1e', color: '#fff', fontFamily: 'monospace', maxHeight: 200, overflow: 'auto' }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
-            <Typography variant="caption">Terminal Output</Typography>
-            <Button size="small" onClick={() => setTerminalVisible(!terminalVisible)} sx={{ color: 'inherit' }}>{terminalVisible ? 'Hide' : 'Show'}</Button>
-          </Box>
-          <Collapse in={terminalVisible}>
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{terminalOutput}</pre>
-          </Collapse>
-        </Paper>
-      )}
+      {/* Resizable Terminal */}
+      <ResizableTerminal
+        content={terminalOutput}
+        visible={terminalVisible && terminalOutput !== ''}
+        onClose={() => setTerminalVisible(false)}
+        isRunning={isTaskRunning}
+        title="Image Operation Output"
+      />
     </Box>
   );
 };

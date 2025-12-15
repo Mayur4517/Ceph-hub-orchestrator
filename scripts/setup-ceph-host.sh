@@ -106,3 +106,6 @@ main() {
 
 # --- Run the main function ---
 main "$@"
+
+# Explicit success exit
+exit 0

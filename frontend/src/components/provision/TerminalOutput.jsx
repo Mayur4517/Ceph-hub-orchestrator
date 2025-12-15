@@ -3,10 +3,12 @@ import { Box } from '@mui/material';
 
 const TerminalOutput = ({ content }) => {
   const terminalRef = useRef(null);
+  const endOfContentRef = useRef(null);
 
+  // Auto-scroll to bottom when content changes
   useEffect(() => {
-    if (terminalRef.current) {
-      terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+    if (endOfContentRef.current) {
+      endOfContentRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [content]);
 
@@ -34,9 +36,16 @@ const TerminalOutput = ({ content }) => {
   };
 
   return (
-    <Box sx={{ height: '100%', overflow: 'auto', p: 2 }}>
+    <Box 
+      ref={terminalRef}
+      sx={{ 
+        height: 'calc(40vh - 50px)', 
+        overflow: 'auto', 
+        backgroundColor: '#0a0a0a',
+        p: 2
+      }}
+    >
       <pre 
-        ref={terminalRef}
         style={{
           margin: 0,
           padding: '16px',
@@ -46,12 +55,13 @@ const TerminalOutput = ({ content }) => {
           fontSize: '13px',
           lineHeight: '1.5',
           borderRadius: '4px',
-          overflowX: 'auto',
           whiteSpace: 'pre-wrap',
-          wordWrap: 'break-word'
+          wordWrap: 'break-word',
+          minHeight: '100%'
         }}
       >
         {formatContent(content)}
+        <div ref={endOfContentRef} />
       </pre>
     </Box>
   );

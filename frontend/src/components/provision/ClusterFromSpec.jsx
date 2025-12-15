@@ -59,6 +59,7 @@ const ClusterFromSpec = ({ onRun, isTaskRunning }) => {
     }
 
     onRun({
+      clusterName: clusterName,
       specContent: specContent,
       specFilePath: `/tmp/${clusterName}-spec.yaml`,
       dashUser,

@@ -11,6 +11,8 @@ const CephClient = require('./ceph-client');
 const path = require('path');
 const { Server } = require('socket.io');
 const pty = require('node-pty');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 
 const app = express();
 const server = http.createServer(app);
@@ -23,8 +25,35 @@ const io = new Server(server, {
 });
 
 const PORT = process.env.PORT || 4000;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
 const INVENTORY_FILE = '/root/.ceph-hub-inventory';
+const CREDENTIALS_FILE = '/root/.ceph-hub-credentials';
 const SCRIPT_DIR = "/root/ceph-hub/scripts";
+
+// Users storage (file-backed)
+const USERS_DIR = path.resolve(__dirname, 'data');
+const USERS_FILE = path.join(USERS_DIR, 'users.json');
+
+async function ensureUsersDir() {
+    try { await fs.mkdir(USERS_DIR, { recursive: true }); } catch (e) {}
+}
+
+async function readUsers() {
+    try {
+        await ensureUsersDir();
+        const raw = await fs.readFile(USERS_FILE, 'utf8').catch(() => '[]');
+        return JSON.parse(raw || '[]');
+    } catch (e) { return []; }
+}
+
+async function writeUsers(users) {
+    try {
+        await ensureUsersDir();
+        await fs.writeFile(USERS_FILE, JSON.stringify(users, null, 2), 'utf8');
+    } catch (e) {
+        console.error('Failed to write users file:', e.message);
+    }
+}
 
 app.use(cors());
 app.use(express.json());
@@ -74,6 +103,20 @@ if (frontendPath) {
     console.warn('Frontend assets not found; running in API-only mode');
 }
 
+// Serve client application
+const clientPath = path.resolve(__dirname, '../client/dist');
+if (fsSync.existsSync(clientPath)) {
+    app.use('/client', express.static(clientPath));
+    console.log('Serving client application from', clientPath);
+    
+    // Client SPA fallback
+    app.get('/client/*', (req, res) => {
+        res.sendFile(path.join(clientPath, 'index.html'));
+    });
+} else {
+    console.warn('Client application not found at', clientPath);
+}
+
 // Helper to read inventory
 async function getInventory() {
     try {
@@ -109,7 +152,7 @@ app.get('/api/clusters/:name/overview', async (req, res) => {
     }
 });
 
-// 2.5 Get All Clusters Overview
+// 2.5 Get All Clusters Overview (Direct - bypasses cache)
 app.get('/api/overview-all', async (req, res) => {
     try {
         const clusters = await getInventory();
@@ -170,7 +213,7 @@ app.post('/api/clusters', async (req, res) => {
 // 4. Add Host
 app.post('/api/clusters/:name/hosts', async (req, res) => {
     const { name } = req.params;
-    const { host } = req.body; // IP or hostname
+    const { host, password } = req.body; // IP or hostname and password from UI
 
     if (!host) return res.status(400).json({ error: 'Missing host' });
 
@@ -184,7 +227,11 @@ app.post('/api/clusters/:name/hosts', async (req, res) => {
 
     const cmd = `${SCRIPT_DIR}/add-ceph-host.sh ${name} ${host}`;
 
-    exec(cmd, (error, stdout, stderr) => {
+    // Pass password from UI as environment variable
+    const env = { ...process.env };
+    if (password) env.HUB_PASSWORD = password;
+
+    exec(cmd, { env }, (error, stdout, stderr) => {
         if (error) {
             console.error(`Error adding host: ${stderr}`);
             return res.status(500).json({ error: stderr });
@@ -204,6 +251,147 @@ app.delete('/api/clusters/:name/hosts/:host', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error(`Error removing host ${host} from ${name}:`, err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// 6. Fix Cluster Authentication / Change Dashboard Password
+app.post('/api/clusters/fix-auth', async (req, res) => {
+    const { clusterName, username, password } = req.body;
+
+    if (!clusterName || !username || !password) {
+        return res.status(400).json({ error: 'Missing required fields: clusterName, username, password' });
+    }
+
+    try {
+        // Get cluster IPs from inventory
+        const inventory = await fs.readFile(INVENTORY_FILE, 'utf8');
+        const clusterLine = inventory.split('\n').find(line => line.startsWith(`${clusterName}=`));
+        
+        if (!clusterLine) {
+            return res.status(404).json({ error: `Cluster ${clusterName} not found in inventory` });
+        }
+
+        const ips = clusterLine.split('=')[1].split(',').map(ip => ip.trim());
+        const mgrIp = ips[0]; // Use first IP as manager IP
+
+        if (!mgrIp) {
+            return res.status(400).json({ error: 'No manager IP found for cluster' });
+        }
+
+        // Call auto-configure-cluster-credentials.sh script
+        const scriptPath = `${SCRIPT_DIR}/auto-configure-cluster-credentials.sh`;
+        
+        exec(`${scriptPath} "${clusterName}" "${mgrIp}" "${username}" "${password}"`, 
+            { env: { ...process.env, FORCE_UPDATE: 'true' } },
+            async (error, stdout, stderr) => {
+                if (error) {
+                    console.error(`Error fixing auth for ${clusterName}:`, error);
+                    console.error('stderr:', stderr);
+                    return res.status(500).json({ 
+                        error: 'Failed to update credentials',
+                        details: stderr || error.message 
+                    });
+                }
+                
+                console.log(`Successfully updated credentials for ${clusterName}`);
+                console.log('stdout:', stdout);
+                
+                // Delete cached token to force re-authentication with new credentials
+                const tokenPath = path.join('/tmp/ceph-hub-tokens', `${clusterName}.token`);
+                try {
+                    await fs.unlink(tokenPath);
+                    console.log(`Deleted cached token for ${clusterName}`);
+                } catch (err) {
+                    // Token file might not exist, that's okay
+                    console.log(`No cached token to delete for ${clusterName}`);
+                }
+                
+                res.json({ 
+                    success: true, 
+                    message: `Dashboard credentials updated for ${clusterName}`,
+                    output: stdout
+                });
+            }
+        );
+    } catch (err) {
+        console.error(`Error in fix-auth endpoint:`, err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// 7. Delete Cluster
+app.delete('/api/clusters/:name', async (req, res) => {
+    const { name } = req.params;
+    const { cleanDisks } = req.query; // Optional: "true" to wipe OSD disks
+
+    if (!name) {
+        return res.status(400).json({ error: 'Missing cluster name' });
+    }
+
+    try {
+        // Check if cluster exists in inventory
+        const inventory = await fs.readFile(INVENTORY_FILE, 'utf8');
+        const clusterExists = inventory.split('\n').some(line => line.startsWith(`${name}=`));
+        
+        if (!clusterExists) {
+            return res.status(404).json({ error: `Cluster ${name} not found in inventory` });
+        }
+
+        // Call delete-ceph-cluster.sh script
+        const scriptPath = `${SCRIPT_DIR}/delete-ceph-cluster.sh`;
+        const cleanDisksArg = cleanDisks === 'true' ? 'true' : 'false';
+        
+        console.log(`Deleting cluster ${name} with cleanDisks=${cleanDisksArg}...`);
+        
+        exec(`${scriptPath} "${name}" "${cleanDisksArg}"`, 
+            { env: { ...process.env } },
+            async (error, stdout, stderr) => {
+                if (error) {
+                    console.error(`Error deleting cluster ${name}:`, error);
+                    console.error('stderr:', stderr);
+                    return res.status(500).json({ 
+                        error: 'Failed to delete cluster',
+                        details: stderr || error.message 
+                    });
+                }
+                
+                console.log(`Successfully deleted cluster ${name}`);
+                console.log('stdout:', stdout);
+                
+                // Delete credentials file entry
+                try {
+                    const credentialsFile = '/root/.ceph-hub-credentials';
+                    const credentials = await fs.readFile(credentialsFile, 'utf8');
+                    const updatedCredentials = credentials
+                        .split('\n')
+                        .filter(line => !line.startsWith(`${name}:`))
+                        .join('\n');
+                    await fs.writeFile(credentialsFile, updatedCredentials);
+                    console.log(`Removed credentials for ${name}`);
+                } catch (err) {
+                    console.log(`No credentials to remove for ${name}`);
+                }
+                
+                // Delete cached token
+                const tokenPath = path.join('/tmp/ceph-hub-tokens', `${name}.token`);
+                try {
+                    await fs.unlink(tokenPath);
+                    console.log(`Deleted cached token for ${name}`);
+                } catch (err) {
+                    // Token file might not exist, that's okay
+                    console.log(`No cached token to delete for ${name}`);
+                }
+                
+                res.json({ 
+                    success: true, 
+                    message: `Cluster ${name} deleted successfully`,
+                    output: stdout
+                });
+            }
+        );
+    } catch (err) {
+        console.error(`Error in delete endpoint:`, err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -259,21 +447,38 @@ app.post('/api/exec/stream', ensureAuth, async (req, res) => {
     const { command, args, env, cwd, timeoutMs } = req.body || {};
     if (!command || typeof command !== 'string') return res.status(400).json({ error: 'Missing command' });
 
+    console.log(`[EXEC/STREAM] Starting command: ${command}`, args);
+
     // Set headers for Server-Sent Events
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no'); // Disable nginx buffering
+    
+    // Send initial comment to establish SSE connection
+    res.write(':ok\n\n');
+    res.flushHeaders();
+    
+    const startTime = Date.now();
 
     try {
         // Merge provided env with process.env
         const execEnv = env ? { ...process.env, ...env } : process.env;
         
+        console.log(`[EXEC/STREAM] Spawning process...`);
         const proc = spawn(command, Array.isArray(args) ? args : [], { 
             cwd: cwd || undefined, 
             shell: false,
             env: execEnv
         });
+        console.log(`[EXEC/STREAM] Process spawned with PID: ${proc.pid}`);
+        
+        // Debug: Check if process is still running after spawn
+        setTimeout(() => {
+            if (!proc.killed) {
+                console.log(`[EXEC/STREAM] Process ${proc.pid} still running after 100ms`);
+            }
+        }, 100);
 
         let killedByTimeout = false;
 
@@ -300,19 +505,23 @@ app.post('/api/exec/stream', ensureAuth, async (req, res) => {
         }, timeoutMs) : null;
 
         proc.on('close', (code, signal) => {
+            console.log(`[EXEC/STREAM] Process closed. Code: ${code}, Signal: ${signal}`);
             if (timer) clearTimeout(timer);
             res.write(`data: ${JSON.stringify({ type: 'exit', code, signal, killedByTimeout })}\n\n`);
             res.end();
         });
 
         proc.on('error', (err) => {
+            console.log(`[EXEC/STREAM] Process error: ${err.message}`);
             if (timer) clearTimeout(timer);
             res.write(`data: ${JSON.stringify({ type: 'error', data: err.message })}\n\n`);
             res.end();
         });
 
-        // Handle client disconnect
-        req.on('close', () => {
+        // Handle client disconnect - listen on response, not request
+        res.on('close', () => {
+            const elapsed = Date.now() - startTime;
+            console.log(`[EXEC/STREAM] Response closed after ${elapsed}ms, killing process ${proc.pid}`);
             if (timer) clearTimeout(timer);
             try { proc.kill('SIGTERM'); } catch (e) { }
         });
@@ -435,7 +644,7 @@ app.get('/api/images', (req, res) => {
 
 // 13. Create Cluster Image
 app.post('/api/images', (req, res) => {
-    const { config } = req.body; // Expects the full config object
+    const { config, specFile } = req.body; // Expects the full config object and optional specFile
     if (!config) return res.status(400).json({ error: 'Missing config' });
     if (!config.name) return res.status(400).json({ error: 'Missing image name in config' });
 
@@ -446,15 +655,55 @@ app.post('/api/images', (req, res) => {
     // Escape single quotes in JSON for shell
     const escapedConfig = configJson.replace(/'/g, "'\\''");
     
-    const cmd = `${SCRIPT_DIR}/create-cluster-image.sh --name "${config.name}" --config '${escapedConfig}'`;
+    let cmd = `${SCRIPT_DIR}/create-cluster-image.sh --name "${config.name}" --config '${escapedConfig}'`;
     
-    exec(cmd, (error, stdout, stderr) => {
-        if (error) {
-            console.error('Create image error:', stderr);
-            return res.status(500).json({ error: stderr || 'Failed to create image' });
+    // If spec file is provided, save it and pass the path to the script
+    if (specFile && specFile.content) {
+        try {
+            const specFilePath = `/var/lib/ceph-hub/cluster-images/${config.name}.yaml`;
+            
+            // Ensure directory exists
+            exec('mkdir -p /var/lib/ceph-hub/cluster-images', (mkdirError) => {
+                if (mkdirError) {
+                    console.error('Failed to create images directory:', mkdirError);
+                    return res.status(500).json({ error: 'Failed to create images directory' });
+                }
+                
+                // Write spec file to disk
+                try {
+                    fsSync.writeFileSync(specFilePath, specFile.content, 'utf8');
+                    console.log(`Spec file saved to: ${specFilePath}`);
+                    
+                    // Add spec file flag to command
+                    cmd += ` --spec-file "${specFilePath}"`;
+                    
+                    // Execute the create script
+                    exec(cmd, (error, stdout, stderr) => {
+                        if (error) {
+                            console.error('Create image error:', stderr);
+                            return res.status(500).json({ error: stderr || 'Failed to create image' });
+                        }
+                        res.json({ message: 'Image created successfully', output: stdout });
+                    });
+                } catch (writeError) {
+                    console.error('Failed to write spec file:', writeError);
+                    return res.status(500).json({ error: 'Failed to save spec file' });
+                }
+            });
+        } catch (err) {
+            console.error('Spec file handling error:', err);
+            return res.status(500).json({ error: 'Failed to handle spec file' });
         }
-        res.json({ message: 'Image created successfully', output: stdout });
-    });
+    } else {
+        // No spec file, execute normally
+        exec(cmd, (error, stdout, stderr) => {
+            if (error) {
+                console.error('Create image error:', stderr);
+                return res.status(500).json({ error: stderr || 'Failed to create image' });
+            }
+            res.json({ message: 'Image created successfully', output: stdout });
+        });
+    }
 });
 
 // 14. Delete Cluster Image
@@ -509,7 +758,7 @@ app.post('/api/images/:name/deploy', (req, res) => {
 
 // 16. Create from Spec
 app.post('/api/clusters/spec', (req, res) => {
-    const { spec, dashUser, dashPass, clusterName } = req.body; // spec content string
+    const { spec, dashUser, dashPass, clusterName, password } = req.body; // spec content string and password from UI
 
     if (!spec) return res.status(400).json({ error: 'Missing spec content' });
     if (!clusterName) return res.status(400).json({ error: 'Missing cluster name' });
@@ -520,6 +769,7 @@ app.post('/api/clusters/spec', (req, res) => {
             const env = { ...process.env };
             if (dashUser) env.HUB_DASHBOARD_USER = dashUser;
             if (dashPass) env.HUB_DASHBOARD_PASS = dashPass;
+            if (password) env.HUB_PASSWORD = password; // Pass password from UI
 
             const cmd = `${SCRIPT_DIR}/create-from-spec.sh ${clusterName} ${tempFile}`;
             exec(cmd, { env }, (error, stdout, stderr) => {
@@ -554,8 +804,8 @@ app.all('/api/proxy/:clusterName/*', async (req, res) => {
     }
 });
 
-// ---- New: Return cached overview (reads Redis key via podman redis-cli) ----
-// GET /api/cache/overview-all
+// ---- Return cached overview (reads Redis key via podman redis-cli) ----
+// This is the CACHED version - reads from Redis instead of polling clusters directly
 app.get('/api/cache/overview-all', async (req, res) => {
     const REDIS_KEY = 'ceph-hub:cache:all-clusters';
     const REDIS_CONTAINER = process.env.REDIS_CONTAINER || 'ceph-hub-redis';
@@ -570,7 +820,10 @@ app.get('/api/cache/overview-all', async (req, res) => {
             }
 
             const body = stdout && stdout.trim();
-            if (!body) return res.json([]);
+            if (!body || body === '(nil)') {
+                console.warn('No cache data found in Redis, returning empty array');
+                return res.json([]);
+            }
 
             try {
                 const data = JSON.parse(body);
@@ -583,6 +836,166 @@ app.get('/api/cache/overview-all', async (req, res) => {
         });
     } catch (err) {
         console.error('Cache read error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Refresh Ceph dashboard tokens for all clusters using cluster-specific credentials from credentials file
+async function refreshClusterTokensForAll() {
+    try {
+        const clusters = await getInventory();
+        
+        // Read credentials file to get cluster-specific credentials
+        let credentials = {};
+        try {
+            const credData = await fs.readFile(CREDENTIALS_FILE, 'utf8');
+            const lines = credData.split('\n').filter(line => line.trim());
+            lines.forEach(line => {
+                const parts = line.split(':');
+                if (parts.length >= 3) {
+                    const clusterName = parts[0].trim();
+                    const username = parts[1].trim();
+                    // Password might contain ':', so join remaining parts
+                    const password = parts.slice(2).join(':').trim();
+                    if (clusterName && username && password) {
+                        credentials[clusterName] = { username, password };
+                        console.log(`Loaded credentials for cluster: ${clusterName}`);
+                    }
+                }
+            });
+            console.log(`Total credentials loaded: ${Object.keys(credentials).length}`);
+        } catch (err) {
+            console.warn('Could not read credentials file:', err.message);
+        }
+
+        const promises = clusters.map(cluster => new Promise((resolve) => {
+            const mgrIp = cluster.ips[0];
+            const creds = credentials[cluster.name];
+            
+            if (!creds) {
+                console.warn(`No credentials found for cluster ${cluster.name}, skipping token refresh`);
+                return resolve({ cluster: cluster.name, success: false, error: 'No credentials configured' });
+            }
+
+            const cmd = `${SCRIPT_DIR}/get-ceph-token.sh ${cluster.name} ${mgrIp} ${creds.username} ${creds.password}`;
+            exec(cmd, { timeout: 20000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+                if (err) {
+                    console.error(`Token refresh failed for ${cluster.name} (${mgrIp}):`, stderr || err.message);
+                    return resolve({ cluster: cluster.name, success: false, error: stderr || err.message });
+                }
+                const token = stdout && stdout.trim();
+                console.log(`Token refreshed for ${cluster.name}: ${token ? 'OK' : 'EMPTY'}`);
+                resolve({ cluster: cluster.name, success: !!token });
+            });
+        }));
+
+        const results = await Promise.all(promises);
+        return results;
+    } catch (e) {
+        console.error('refreshClusterTokensForAll error:', e.message);
+        return [];
+    }
+}
+
+// Auth: Register (simple file-backed)
+app.post('/api/auth/register', async (req, res) => {
+    try {
+        const { username, password } = req.body || {};
+        if (!username || !password) return res.status(400).json({ error: 'username and password required' });
+
+        const users = await readUsers();
+        if (users.find(u => u.username === username)) {
+            return res.status(409).json({ error: 'User already exists' });
+        }
+
+        const hash = bcrypt.hashSync(password, 10);
+        users.push({ username, passwordHash: hash });
+        await writeUsers(users);
+        res.json({ ok: true });
+    } catch (err) {
+        console.error('Register error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Auth: Login - returns JWT and triggers cluster token refresh using supplied credentials
+app.post('/api/auth/login', async (req, res) => {
+    try {
+        const { username, password } = req.body || {};
+        if (!username || !password) return res.status(400).json({ error: 'username and password required' });
+
+        const users = await readUsers();
+        const user = users.find(u => u.username === username);
+        if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+
+        const ok = bcrypt.compareSync(password, user.passwordHash);
+        if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+
+        const token = jwt.sign({ username }, JWT_SECRET, { expiresIn: '8h' });
+
+        // Trigger token refresh for all clusters using cluster-specific credentials from credentials file
+        // Run in background but wait for results before returning so user knows status
+        const refreshResults = await refreshClusterTokensForAll();
+
+        res.json({ token, refresh: refreshResults });
+    } catch (err) {
+        console.error('Login error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Auth: Change Password - requires valid JWT and current password
+app.post('/api/auth/change-password', async (req, res) => {
+    try {
+        const authHeader = req.headers.authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return res.status(401).json({ error: 'Unauthorized' });
+        }
+
+        const token = authHeader.split(' ')[1];
+        let decoded;
+        try {
+            decoded = jwt.verify(token, JWT_SECRET);
+        } catch (err) {
+            return res.status(401).json({ error: 'Invalid token' });
+        }
+
+        const { username, currentPassword, newPassword } = req.body || {};
+        
+        if (!username || !currentPassword || !newPassword) {
+            return res.status(400).json({ error: 'username, currentPassword, and newPassword required' });
+        }
+
+        // Verify username matches the token
+        if (decoded.username !== username) {
+            return res.status(403).json({ error: 'Username mismatch' });
+        }
+
+        const users = await readUsers();
+        const user = users.find(u => u.username === username);
+        if (!user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+
+        // Verify current password
+        const passwordOk = bcrypt.compareSync(currentPassword, user.passwordHash);
+        if (!passwordOk) {
+            return res.status(401).json({ error: 'Current password is incorrect' });
+        }
+
+        // Validate new password
+        if (newPassword.length < 6) {
+            return res.status(400).json({ error: 'New password must be at least 6 characters' });
+        }
+
+        // Update password
+        const newHash = bcrypt.hashSync(newPassword, 10);
+        user.passwordHash = newHash;
+        await writeUsers(users);
+
+        res.json({ ok: true, message: 'Password changed successfully' });
+    } catch (err) {
+        console.error('Change password error:', err.message);
         res.status(500).json({ error: err.message });
     }
 });
@@ -636,39 +1049,6 @@ app.get('/api/exec', ensureAuth, async (req, res) => {
             res.status(500).json({ error: err.message, stdout, stderr });
         });
     } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// ---- New: Return cached overview (reads Redis key via podman redis-cli) ----
-// GET /api/cache/overview-all
-app.get('/api/cache/overview-all', async (req, res) => {
-    const REDIS_KEY = 'ceph-hub:cache:all-clusters';
-    const REDIS_CONTAINER = process.env.REDIS_CONTAINER || 'ceph-hub-redis';
-
-    try {
-        // Use podman to exec redis-cli and get the key
-        const cmd = `podman exec -i ${REDIS_CONTAINER} redis-cli GET ${REDIS_KEY}`;
-        exec(cmd, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-            if (err) {
-                console.error('Failed to read cache from redis:', stderr || err.message);
-                return res.status(500).json({ error: 'Failed to read cache', detail: stderr || err.message });
-            }
-
-            const body = stdout && stdout.trim();
-            if (!body) return res.json([]);
-
-            try {
-                const data = JSON.parse(body);
-                return res.json(data);
-            } catch (e) {
-                // If the value is not JSON, return raw
-                console.warn('Cache value is not JSON, returning raw string');
-                return res.json({ raw: body });
-            }
-        });
-    } catch (err) {
-        console.error('Cache read error:', err.message);
         res.status(500).json({ error: err.message });
     }
 });

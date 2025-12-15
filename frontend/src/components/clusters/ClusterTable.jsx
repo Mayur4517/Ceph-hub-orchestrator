@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ClusterRow } from './ClusterRow';
 
-export const ClusterTable = ({ clusters, filter, onDelete, onClusterClick }) => {
+export const ClusterTable = ({ clusters, filter, onDelete, onFixAuth, onClusterClick, deletingClusters = [] }) => {
   const [expandedCluster, setExpandedCluster] = useState(null);
 
   const filteredClusters = clusters.filter(c => 
@@ -67,7 +67,9 @@ export const ClusterTable = ({ clusters, filter, onDelete, onClusterClick }) => 
             isExpanded={expandedCluster === cluster.cluster_name}
             onToggleExpand={toggleExpand}
             onDelete={onDelete}
+            onFixAuth={onFixAuth}
             onClusterClick={onClusterClick}
+            isDeleting={deletingClusters.includes(cluster.cluster_name)}
           />
         ))}
       </tbody>

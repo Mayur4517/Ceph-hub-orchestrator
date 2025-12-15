@@ -218,8 +218,9 @@ case "$1" in
             echo "Usage: ceph-hub import-cluster <cluster-name> <mgr-ip1> [mgr-ip2]..." >&2
             exit 1
         fi
-        # Pass HUB_PASSWORD to import script (it will export as HUB_PASSWORD for setup-host)
-        /usr/local/bin/import-ceph-cluster.sh "$cluster_name" "$HUB_PASSWORD" "${all_hosts[@]}"
+        # HUB_PASSWORD is already exported at the top of this script
+        # Pass only cluster name and hosts as positional arguments
+        /usr/local/bin/import-ceph-cluster.sh "$cluster_name" "${all_hosts[@]}"
         exit $?
         ;;
 

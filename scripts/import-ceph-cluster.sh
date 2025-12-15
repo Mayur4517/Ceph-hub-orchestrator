@@ -49,15 +49,32 @@ main() {
     # Auto-configure dashboard credentials to prevent auth errors
     log_step "BONUS" "Configuring dashboard credentials"
     local first_host="${hosts[0]}"
-    if /usr/local/bin/auto-configure-cluster-credentials.sh "$cluster_name" "$first_host" "admin" 2>&1; then
-        log_info "✓ Dashboard credentials configured successfully"
+    
+    # Use password from environment variable if provided, otherwise let auto-configure generate one
+    local password_arg=""
+    if [ -n "$HUB_PASSWORD" ]; then
+        log_info "Using provided dashboard password"
+        password_arg="$HUB_PASSWORD"
+        if FORCE_UPDATE=true /usr/local/bin/auto-configure-cluster-credentials.sh "$cluster_name" "$first_host" "admin" "$password_arg" 2>&1; then
+            log_info "✓ Dashboard credentials configured successfully with provided password"
+        else
+            log_info "⚠ Warning: Could not auto-configure credentials with provided password"
+            log_info "   Use: ceph-hub set-credential $cluster_name admin <password>"
+        fi
     else
-        log_info "⚠ Warning: Could not auto-configure credentials. You may need to set them manually."
-        log_info "   Use: ceph-hub set-credential $cluster_name admin <password>"
+        log_info "No password provided, auto-generating dashboard password"
+        if FORCE_UPDATE=true /usr/local/bin/auto-configure-cluster-credentials.sh "$cluster_name" "$first_host" "admin" 2>&1; then
+            log_info "✓ Dashboard credentials configured successfully"
+        else
+            log_info "⚠ Warning: Could not auto-configure credentials. You may need to set them manually."
+            log_info "   Use: ceph-hub set-credential $cluster_name admin <password>"
+        fi
     fi
 
     echo "✅ Success! Cluster '$cluster_name' imported."
     echo "You can now manage it with: ceph-hub $cluster_name ceph -s"
+    
+    exit 0
 }
 
 main "$@"

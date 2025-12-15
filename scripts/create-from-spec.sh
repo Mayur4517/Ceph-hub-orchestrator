@@ -156,6 +156,21 @@ main() {
         exit \$BOOTSTRAP_RESULT
     "
     ssh -i "$HUB_SSH_KEY_PATH" "$ADMIN_USER@$bootstrap_node_addr" "$remote_cmd"
+    
+    # --- [5.5/7] Disable password change on first login & Enable user ---
+    log_info "Disabling 'change password on first login' requirement..."
+    if ssh -i "$HUB_SSH_KEY_PATH" "$ADMIN_USER@$bootstrap_node_addr" "cephadm shell -- ceph dashboard set-pwd-policy-enabled false" 2>&1; then
+        log_info "✓ Password policy disabled successfully"
+    else
+        log_info "⚠ Warning: Could not disable password policy. You may need to change password on first login."
+    fi
+    
+    log_info "Ensuring dashboard user is enabled..."
+    if ssh -i "$HUB_SSH_KEY_PATH" "$ADMIN_USER@$bootstrap_node_addr" "cephadm shell -- ceph dashboard ac-user-enable admin" 2>&1; then
+        log_info "✓ Dashboard user enabled successfully"
+    else
+        log_info "⚠ Warning: Could not enable dashboard user"
+    fi
 
     # --- [6/7] Update Hub Inventory ---
     log_step "6/7" "Updating Hub inventory with all host addresses"
@@ -164,6 +179,8 @@ main() {
     echo "${cluster_name}=${all_addrs_csv}" >> "$HUB_INVENTORY_FILE"
 
     echo "✅ Success! Cluster '$cluster_name' created from spec file."
+    
+    exit 0
 }
 
 # --- Run the main function ---

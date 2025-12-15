@@ -83,7 +83,7 @@ main() {
     local temp_index=$(mktemp)
     jq --arg name "$image_name" \
        'del(.images[] | select(.name == $name)) | 
-        .last_updated = now | strftime("%Y-%m-%dT%H:%M:%S%z")' \
+        .last_updated = (now | strftime("%Y-%m-%dT%H:%M:%S%z"))' \
        "$INDEX_FILE" > "$temp_index"
     
     mv "$temp_index" "$INDEX_FILE"
@@ -103,3 +103,6 @@ EOF
 
 # Run main function
 main "$@"
+
+# Explicit success exit
+exit 0

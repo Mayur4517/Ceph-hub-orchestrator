@@ -1,6 +1,26 @@
-import React, { useEffect } from 'react';
-import { Box, Typography, Chip, Divider, TextField, MenuItem, Button, FormControlLabel, Checkbox, Radio, RadioGroup, Grid, Paper, Stepper, Step, StepLabel } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
+import React, { useEffect, useRef } from 'react';
+import { 
+  Box, 
+  Typography, 
+  Chip, 
+  Divider, 
+  TextField, 
+  MenuItem, 
+  Button, 
+  FormControlLabel, 
+  Checkbox, 
+  Radio, 
+  RadioGroup, 
+  Grid, 
+  Paper, 
+  Stepper, 
+  Step, 
+  StepLabel,
+  Alert
+} from '@mui/material';
+import { useTheme, alpha } from '@mui/material/styles';
+import CloudUploadIcon from '@mui/icons-material/CloudUpload';
+import DescriptionIcon from '@mui/icons-material/Description';
 
 const ImageWizard = ({
   step,
@@ -11,9 +31,16 @@ const ImageWizard = ({
   onSubmit,
   onCancel,
   isSubmitting,
-  setSummaryContent
+  setSummaryContent,
+  useSpecFile,
+  setUseSpecFile,
+  specFileContent,
+  setSpecFileContent,
+  specFileName,
+  setSpecFileName
 }) => {
   const theme = useTheme();
+  const fileInputRef = useRef(null);
 
   // Update parent summary whenever config or step changes
   useEffect(() => {
@@ -114,6 +141,36 @@ const ImageWizard = ({
     onChange({ ...config, nodeRoles });
   };
 
+  // Spec file handling functions
+  const handleFileSelect = (event) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      setSpecFileName(file.name);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setSpecFileContent(e.target.result);
+      };
+      reader.readAsText(file);
+    }
+  };
+
+  const handleFileDrop = (event) => {
+    event.preventDefault();
+    const file = event.dataTransfer.files?.[0];
+    if (file && (file.name.endsWith('.yaml') || file.name.endsWith('.yml'))) {
+      setSpecFileName(file.name);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setSpecFileContent(e.target.result);
+      };
+      reader.readAsText(file);
+    }
+  };
+
+  const handleDragOver = (event) => {
+    event.preventDefault();
+  };
+
   const renderStep1 = () => (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <Box>
@@ -149,6 +206,100 @@ const ImageWizard = ({
         helperText="Comma-separated tags to organize and filter images"
         fullWidth
       />
+
+      {/* Spec File Option */}
+      <Divider sx={{ my: 2 }} />
+
+      <FormControlLabel
+        control={
+          <Checkbox 
+            checked={useSpecFile} 
+            onChange={(e) => setUseSpecFile(e.target.checked)} 
+          />
+        }
+        label="Create from Specification File (YAML)"
+      />
+
+      {useSpecFile && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Import a Ceph spec file to automatically configure the cluster. 
+          IPs will be extracted and used during deployment.
+        </Alert>
+      )}
+
+      {useSpecFile && (
+        <Paper
+          elevation={0}
+          sx={{
+            p: 3,
+            border: `2px dashed ${theme.palette.divider}`,
+            borderRadius: 2,
+            bgcolor: theme.palette.mode === 'dark' 
+              ? alpha('#ffffff', 0.02) 
+              : alpha('#000000', 0.01),
+            textAlign: 'center',
+            cursor: 'pointer',
+            transition: 'all 0.2s',
+            '&:hover': {
+              borderColor: theme.palette.primary.main,
+              bgcolor: theme.palette.mode === 'dark'
+                ? alpha('#ffffff', 0.04)
+                : alpha('#000000', 0.02)
+            }
+          }}
+          onClick={() => fileInputRef.current?.click()}
+          onDrop={handleFileDrop}
+          onDragOver={handleDragOver}
+        >
+          <CloudUploadIcon sx={{ fontSize: 48, color: 'text.secondary', mb: 2 }} />
+          <Typography variant="h6" gutterBottom>
+            Drag & drop spec file here
+          </Typography>
+          <Typography variant="body2" color="text.secondary" gutterBottom>
+            or click to browse (.yaml, .yml files)
+          </Typography>
+          {specFileName && (
+            <Chip 
+              icon={<DescriptionIcon />} 
+              label={specFileName} 
+              color="primary" 
+              sx={{ mt: 2 }} 
+            />
+          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".yaml,.yml"
+            style={{ display: 'none' }}
+            onChange={handleFileSelect}
+          />
+        </Paper>
+      )}
+
+      {useSpecFile && (
+        <>
+          <Typography sx={{ my: 2, textAlign: 'center', color: 'text.secondary' }}>
+            OR
+          </Typography>
+          
+          <TextField
+            multiline
+            rows={12}
+            fullWidth
+            label="Paste Spec File Content"
+            value={specFileContent}
+            onChange={(e) => setSpecFileContent(e.target.value)}
+            placeholder="service_type: host&#10;addr: 10.51.240.100&#10;hostname: node1&#10;---&#10;service_type: host&#10;addr: 10.51.240.101&#10;hostname: node2"
+            sx={{
+              fontFamily: 'monospace',
+              '& textarea': {
+                fontFamily: 'monospace',
+                fontSize: '0.875rem'
+              }
+            }}
+          />
+        </>
+      )}
     </Box>
   );
 

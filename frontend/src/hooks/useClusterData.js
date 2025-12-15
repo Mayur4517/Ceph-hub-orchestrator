@@ -12,7 +12,8 @@ export const useClusters = (pollInterval = 5000) => {
 
   const fetchClusters = useCallback(async () => {
     try {
-      const response = await fetch('/api/overview-all');
+      // Use cached endpoint for better performance
+      const response = await fetch('/api/cache/overview-all');
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -39,30 +40,35 @@ export const useClusters = (pollInterval = 5000) => {
 /**
  * Custom hook for managing delete operations
  */
-export const useDeleteCluster = (onSuccess) => {
+export const useDeleteCluster = (onSuccess, onError) => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState(null);
 
-  const deleteCluster = useCallback(async (clusterName) => {
+  const deleteCluster = useCallback(async (clusterName, cleanDisks = false) => {
     setIsDeleting(true);
     setError(null);
 
     try {
-      const response = await fetch(`/api/clusters/${clusterName}`, {
+      const url = `/api/clusters/${clusterName}${cleanDisks ? '?cleanDisks=true' : ''}`;
+      const response = await fetch(url, {
         method: 'DELETE',
       });
 
+      const data = await response.json();
+
       if (!response.ok) {
-        throw new Error(`Failed to delete cluster: ${response.status}`);
+        throw new Error(data.error || data.details || `Failed to delete cluster: ${response.status}`);
       }
 
       setIsDeleting(false);
-      onSuccess?.();
+      onSuccess?.(data.message || `Cluster ${clusterName} deleted successfully`);
     } catch (err) {
-      setError(err.message || 'Failed to delete cluster');
+      const errorMessage = err.message || 'Failed to delete cluster';
+      setError(errorMessage);
       setIsDeleting(false);
+      onError?.(errorMessage);
     }
-  }, [onSuccess]);
+  }, [onSuccess, onError]);
 
   return { deleteCluster, isDeleting, error };
 };

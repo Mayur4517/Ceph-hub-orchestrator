@@ -17,6 +17,43 @@
   --font-family-base: "Roboto", "Helvetica", "Arial", sans-serif;
 }
 
+/* Light Theme Colors */
+body.light-mode {
+  --zoho-bg-body: #e8eef3;         /* Pearl background for body */
+  --zoho-bg-sidebar: #f5f8fa;      /* Slightly darker than body for sidebar */
+  --zoho-bg-content: #ffffff;      /* Pure white for main content */
+  --zoho-bg-card: #ffffff;         /* White for cards */
+  --zoho-border-color: #d1dce6;    /* Subtle border */
+  --zoho-text-primary: #1a202c;    /* Dark text */
+  --zoho-text-secondary: #4a5568;  /* Muted text */
+  --zoho-primary: #25828e;
+  --zoho-primary-hover: #2e99a6;
+  --zoho-link: #25828e;
+  --zoho-success: #089949;
+  --zoho-error: #dc2626;
+  --zoho-warning: #f59e0b;
+  --zoho-focus-ring: #25828e;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --zoho-bg-body: #e8eef3;
+    --zoho-bg-sidebar: #f5f8fa;
+    --zoho-bg-content: #ffffff;
+    --zoho-bg-card: #ffffff;
+    --zoho-border-color: #d1dce6;
+    --zoho-text-primary: #1a202c;
+    --zoho-text-secondary: #4a5568;
+    --zoho-primary: #25828e;
+    --zoho-primary-hover: #2e99a6;
+    --zoho-link: #25828e;
+    --zoho-success: #089949;
+    --zoho-error: #dc2626;
+    --zoho-warning: #f59e0b;
+    --zoho-focus-ring: #25828e;
+  }
+}
+
 /* --- Global Reset & Typography --- */
 .page-content-fullscreen {
   font-family: var(--font-family-base);
@@ -62,6 +99,12 @@
   flex-direction: column;
   padding: 16px 0;
   overflow-y: auto;
+}
+
+/* Light mode sharp corners and white background */
+body.light-mode .provision-sidebar {
+  background-color: #ffffff;
+  border-radius: 0;
 }
 
 .sidebar-menu {
@@ -129,6 +172,12 @@
   background-color: var(--zoho-bg-body);
 }
 
+/* Light mode sharp corners and white background */
+body.light-mode .provision-center {
+  background-color: #ffffff;
+  border-radius: 0;
+}
+
 .form-container {
   max-width: 900px;
   margin: 0 auto;
@@ -142,6 +191,14 @@
   padding: 20px;
   margin-bottom: 20px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* Light mode sharp corners */
+body.light-mode .form-group {
+  border-radius: 0;
+  background-color: #ffffff;
+  box-shadow: none;
+  border: 1px solid #d1dce6;
 }
 
 .form-group label {
@@ -188,6 +245,12 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+}
+
+/* Light mode sharp corners and white background */
+body.light-mode .provision-right-panel {
+  background-color: #ffffff;
+  border-radius: 0;
 }
 
 .provision-summary-content h3 {

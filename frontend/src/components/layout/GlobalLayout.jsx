@@ -13,12 +13,23 @@ import PersonIcon from '@mui/icons-material/Person';
 import MenuIcon from '@mui/icons-material/Menu';
 import Brightness4Icon from '@mui/icons-material/Brightness4';
 import Brightness7Icon from '@mui/icons-material/Brightness7';
+import ChangePasswordDialog from './ChangePasswordDialog';
 
-const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCephControlClick, cephState, themeMode }) => {
+const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCephControlClick, cephState, themeMode, onLogout }) => {
     const theme = useTheme();
 
     const [userMenuAnchor, setUserMenuAnchor] = React.useState(null);
     const [langMenuAnchor, setLangMenuAnchor] = React.useState(null);
+    const [username, setUsername] = React.useState('');
+    const [changePasswordOpen, setChangePasswordOpen] = React.useState(false);
+
+    React.useEffect(() => {
+        // Get username from localStorage
+        const storedUsername = localStorage.getItem('ceph_hub_user');
+        if (storedUsername) {
+            setUsername(storedUsername);
+        }
+    }, []);
 
     const handleUserClick = (event) => {
         setUserMenuAnchor(event.currentTarget);
@@ -30,7 +41,13 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
 
     const handleUserAction = (action) => {
         handleUserClose();
-        onCephControlClick(action);
+        if (action === 'logout') {
+            if (onLogout) onLogout();
+        } else if (action === 'change_password') {
+            setChangePasswordOpen(true);
+        } else {
+            if (onCephControlClick) onCephControlClick(action);
+        }
     };
 
     const handleLangClick = (event) => {
@@ -104,13 +121,13 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
 
                     <Box sx={{ flexGrow: 1 }} />
 
-                    {/* Theme Toggle & Terminal Buttons - Always visible */}
+                    {/* Theme Toggle, Terminal & User Menu - Always visible */}
                     <Box sx={{ 
                         pointerEvents: 'auto',
                         display: 'flex',
                         alignItems: 'center',
                         gap: 1,
-                        mr: 1
+                        mr: 2
                     }}>
                         <Tooltip title={themeMode === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
                             <IconButton 
@@ -137,17 +154,79 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                                 <TerminalIcon />
                             </IconButton>
                         </Tooltip>
+
+                        {/* User Menu - Always visible */}
+                        <Box sx={{ ml: 1, display: 'flex', alignItems: 'center' }}>
+                            <Tooltip title="User Menu">
+                                <Button
+                                    onClick={handleUserClick}
+                                    startIcon={<PersonIcon />}
+                                    sx={{ 
+                                        textTransform: 'none',
+                                        color: themeMode === 'dark' ? '#fff' : '#000',
+                                        bgcolor: themeMode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)',
+                                        '&:hover': { bgcolor: themeMode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)' },
+                                        px: 2,
+                                        fontSize: '0.875rem',
+                                        fontWeight: 500
+                                    }}
+                                >
+                                    {username || 'User'}
+                                </Button>
+                            </Tooltip>
+                            <Menu
+                                anchorEl={userMenuAnchor}
+                                open={Boolean(userMenuAnchor)}
+                                onClose={handleUserClose}
+                                anchorOrigin={{
+                                    vertical: 'bottom',
+                                    horizontal: 'right',
+                                }}
+                                transformOrigin={{
+                                    vertical: 'top',
+                                    horizontal: 'right',
+                                }}
+                                sx={{
+                                    mt: 1,
+                                    '& .MuiPaper-root': {
+                                        minWidth: 200,
+                                        bgcolor: themeMode === 'dark' ? '#1a1a1a' : '#fff',
+                                        color: themeMode === 'dark' ? '#fff' : '#000'
+                                    }
+                                }}
+                            >
+                                <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid', borderColor: themeMode === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)' }}>
+                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                        {username || 'User'}
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ color: themeMode === 'dark' ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.6)' }}>
+                                        Ceph Hub Administrator
+                                    </Typography>
+                                </Box>
+                                <MenuItem onClick={() => handleUserAction('change_password')} sx={{ py: 1.5 }}>
+                                    <SettingsIcon sx={{ fontSize: 18, mr: 1.5 }} />
+                                    Change Password
+                                </MenuItem>
+                                <Divider sx={{ borderColor: themeMode === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)' }} />
+                                <MenuItem onClick={() => handleUserAction('logout')} sx={{ py: 1.5, color: '#dc3545' }}>
+                                    <PersonIcon sx={{ fontSize: 18, mr: 1.5 }} />
+                                    Sign Out
+                                </MenuItem>
+                            </Menu>
+                        </Box>
                     </Box>
 
                     {/* Right Side Controls - Proxied to Ceph Dashboard */}
                     {showCephControls && (
-                        <Box sx={{ display: 'flex', alignItems: 'center', mr: 2 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', mr: 2, pointerEvents: 'auto' }}>
                             {/* Notifications */}
                             <Tooltip title="Notifications">
                                 <IconButton
-                                    color="inherit"
                                     onClick={() => onCephControlClick('notifications')}
-                                    sx={{ ml: 1 }}
+                                    sx={{ 
+                                        ml: 1,
+                                        color: themeMode === 'dark' ? '#fff' : '#000'
+                                    }}
                                 >
                                     <Badge badgeContent={cephState.notifications} color="error">
                                         <NotificationsIcon />
@@ -158,9 +237,11 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                             {/* Settings */}
                             <Tooltip title="Settings">
                                 <IconButton
-                                    color="inherit"
                                     onClick={() => onCephControlClick('settings')}
-                                    sx={{ ml: 1 }}
+                                    sx={{ 
+                                        ml: 1,
+                                        color: themeMode === 'dark' ? '#fff' : '#000'
+                                    }}
                                 >
                                     <SettingsIcon />
                                 </IconButton>
@@ -169,42 +250,17 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                             {/* Help */}
                             <Tooltip title="Help">
                                 <IconButton
-                                    color="inherit"
                                     onClick={() => onCephControlClick('help')}
-                                    sx={{ ml: 1 }}
+                                    sx={{ 
+                                        ml: 1,
+                                        color: themeMode === 'dark' ? '#fff' : '#000'
+                                    }}
                                 >
                                     <HelpIcon />
                                 </IconButton>
                             </Tooltip>
-
-                            {/* User Menu */}
-                            <Box sx={{ ml: 2, display: 'flex', alignItems: 'center' }}>
-                                <Tooltip title="User Menu">
-                                    <Button
-                                        color="inherit"
-                                        onClick={handleUserClick}
-                                        startIcon={<PersonIcon />}
-                                        endIcon={<Typography variant="caption" sx={{ ml: 0.5 }}>▼</Typography>}
-                                        sx={{ textTransform: 'none' }}
-                                    >
-                                        {cephState.username || 'admin'}
-                                    </Button>
-                                </Tooltip>
-                                <Menu
-                                    anchorEl={userMenuAnchor}
-                                    open={Boolean(userMenuAnchor)}
-                                    onClose={handleUserClose}
-                                    MenuListProps={{
-                                        'aria-labelledby': 'basic-button',
-                                    }}
-                                >
-                                    <MenuItem onClick={() => handleUserAction('user_profile')}>User Management</MenuItem>
-                                    <Divider />
-                                    <MenuItem onClick={() => handleUserAction('user_logout')}>Sign Out</MenuItem>
-                                </Menu>
-                            </Box>
                         </Box>
-                    ) /* Removed the closing brace for the conditional block here */}
+                    )}
                 </Toolbar>
             </AppBar>
 
@@ -215,6 +271,13 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
             <Box sx={{ flex: 1, mt: showCephControls ? 0 : '48px', overflow: 'auto', position: 'relative', bgcolor: '#000' }}>
                 {children}
             </Box>
+
+            {/* Change Password Dialog */}
+            <ChangePasswordDialog
+                open={changePasswordOpen}
+                onClose={() => setChangePasswordOpen(false)}
+                username={username}
+            />
         </Box>
     );
 };

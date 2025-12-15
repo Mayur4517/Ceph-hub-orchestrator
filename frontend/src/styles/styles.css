@@ -19,6 +19,17 @@ body {
     color: var(--color-text);
 }
 
+/* Override for light mode to use pearl background */
+@media (prefers-color-scheme: light) {
+    body {
+        background-color: #f0f4f8;
+    }
+}
+
+body.light-mode {
+    background-color: #f0f4f8;
+}
+
 .page-header {
     background-color: var(--color-bg-light);
     padding: 16px 24px;

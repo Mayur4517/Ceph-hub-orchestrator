@@ -115,6 +115,8 @@ main() {
     # 'set -e' will cause the script to fail here if cephadm fails.
 
     echo "✅ Success! Host $new_host_name is being added to $cluster_name."
+    
+    exit 0
 }
 
 # --- Run the main function ---

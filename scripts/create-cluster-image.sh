@@ -24,6 +24,7 @@ log_error() {
 main() {
     local image_name=""
     local config_json=""
+    local spec_file=""
     
     # Parse arguments
     while [[ $# -gt 0 ]]; do
@@ -36,9 +37,13 @@ main() {
                 config_json="$2"
                 shift 2
                 ;;
+            --spec-file)
+                spec_file="$2"
+                shift 2
+                ;;
             *)
                 log_error "Unknown parameter: $1"
-                echo "Usage: $0 --name <image-name> --config <config-json>"
+                echo "Usage: $0 --name <image-name> --config <config-json> [--spec-file <path>]"
                 exit 1
                 ;;
         esac
@@ -77,9 +82,39 @@ main() {
     local version=$(echo "$config_json" | jq -r '.version // "19.2.3"')
     local nodes=$(echo "$config_json" | jq -r '.nodes // 3')
     
+    # Check if spec file exists and extract node count from it
+    if [ -n "$spec_file" ] && [ -f "$spec_file" ]; then
+        log_info "Spec file provided: $spec_file"
+        # Count host entries in spec file
+        local spec_nodes=$(grep -c "service_type: host" "$spec_file" || echo "0")
+        if [ "$spec_nodes" -gt 0 ]; then
+            nodes=$spec_nodes
+            log_info "Detected $nodes nodes from spec file"
+        fi
+    fi
+    
     # Create metadata
     local timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-    local metadata=$(cat <<EOF
+    
+    # Build metadata with optional spec file path
+    if [ -n "$spec_file" ] && [ -f "$spec_file" ]; then
+        local metadata=$(cat <<EOF
+{
+  "name": "$image_name",
+  "description": "$description",
+  "version": "$version",
+  "nodes": $nodes,
+  "created": "$timestamp",
+  "status": "active",
+  "size": "0",
+  "tags": ["custom"],
+  "specFile": "$spec_file",
+  "config": $config_json
+}
+EOF
+)
+    else
+        local metadata=$(cat <<EOF
 {
   "name": "$image_name",
   "description": "$description",
@@ -93,6 +128,7 @@ main() {
 }
 EOF
 )
+    fi
     
     # Save metadata file
     local metadata_file="$IMAGE_DIR/${image_name}.json"

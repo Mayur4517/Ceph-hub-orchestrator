@@ -33,12 +33,23 @@ load_image() {
         return 1
     fi
     
-    if [ ! -f "$spec_file" ]; then
-        log_error "Image spec file not found: $spec_file"
-        return 1
+    # Check if this is a spec-based image
+    local has_spec_file=$(jq -r '.specFile // empty' "$metadata_file")
+    
+    if [ -n "$has_spec_file" ]; then
+        # Spec-based image - verify spec file exists
+        if [ ! -f "$spec_file" ]; then
+            log_error "Image spec file not found: $spec_file"
+            return 1
+        fi
+        log_info "Spec-based image detected" >&2
+        echo "$metadata_file|$spec_file"
+    else
+        # Regular image - no spec file needed
+        log_info "Regular image (no spec file)" >&2
+        echo "$metadata_file|"
     fi
     
-    echo "$metadata_file|$spec_file"
     return 0
 }
 
@@ -60,7 +71,14 @@ setup_hosts() {
             log_info "Host $host_ip is already setup (SSH accessible)"
         else
             log_info "Host $host_ip needs setup, running setup-ceph-host.sh..."
-            echo "$host_pass" | "$SETUP_HOST_SCRIPT" "$host_ip" || {
+            
+            # Export password for setup-host script to use
+            # If individual host password is provided, use it; otherwise use HUB_PASSWORD env var
+            if [ -n "$host_pass" ] && [ "$host_pass" != "null" ]; then
+                export HUB_PASSWORD="$host_pass"
+            fi
+            
+            "$SETUP_HOST_SCRIPT" "$host_ip" || {
                 log_error "Failed to setup host $host_ip"
                 return 1
             }
@@ -186,10 +204,10 @@ main() {
     local spec_template=$(echo "$image_files" | cut -d'|' -f2)
     
     # Validate host count matches image requirements
-    local required_nodes=$(jq -r '.cluster_config.nodes' "$metadata_file")
+    local required_nodes=$(jq -r '.nodes // .cluster_config.nodes // 0' "$metadata_file")
     local provided_nodes=$(echo "$hosts_json" | jq '. | length')
     
-    if [ "$required_nodes" != "$provided_nodes" ]; then
+    if [ "$required_nodes" != "$provided_nodes" ] && [ "$required_nodes" != "0" ]; then
         log_error "Image requires $required_nodes nodes but $provided_nodes were provided"
         exit 1
     fi

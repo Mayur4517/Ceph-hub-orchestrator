@@ -116,6 +116,40 @@ main() {
     ssh "$ADMIN_USER@$bootstrap_node" "$bootstrap_cmd"
     log_info "Bootstrap successful."
 
+    # --- [5.5/6] Configure Dashboard User Properly ---
+    log_step "5.5/6" "Configuring dashboard authentication..."
+    
+    # Wait a moment for dashboard to be ready
+    sleep 3
+    
+    # 1. Disable password policy first
+    log_info "Disabling password change requirement..."
+    if ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard set-pwd-policy-enabled false" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io"; then
+        log_info "✓ Password policy disabled"
+    fi
+    
+    # 2. Set password explicitly (even though bootstrap set it, ensure it's correct)
+    log_info "Ensuring dashboard password is set correctly..."
+    if ssh "$ADMIN_USER@$bootstrap_node" "echo '$dash_pass' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-set-password $dash_user -i /tmp/pass.txt && rm /tmp/pass.txt'" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io"; then
+        log_info "✓ Password configured"
+    fi
+    
+    # 3. Disable password update requirement
+    log_info "Disabling password update requirement..."
+    ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-set-password-policy $dash_user --enabled=false" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io" || true
+    
+    # 4. Enable the user
+    log_info "Enabling dashboard user '$dash_user'..."
+    if ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-enable $dash_user" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io"; then
+        log_info "✓ Dashboard user enabled"
+    fi
+    
+    # 5. Verify user status
+    log_info "Verifying user configuration..."
+    ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-show $dash_user" 2>&1 | grep -E '"enabled"|"pwdUpdateRequired"' || true
+    
+    log_info "✓ Dashboard authentication configured successfully"
+
     # --- [6/6] Add to Hub Inventory & Add Remaining Hosts ---
     log_step "6/6" "Updating Hub inventory & adding remaining hosts..."
     echo "$cluster_name=$bootstrap_node" >> "$HUB_INVENTORY_FILE"
@@ -147,8 +181,8 @@ main() {
 
     # Auto-configure dashboard credentials to prevent auth errors
     log_step "FINAL" "Configuring dashboard credentials"
-    local first_host="${hosts[0]}"
-    if /usr/local/bin/auto-configure-cluster-credentials.sh "$cluster_name" "$first_host" "$dash_user" "$dash_pass" 2>&1; then
+    local first_host="${all_hosts[0]}"
+    if /usr/local/bin/auto-configure-cluster-credentials.sh "$cluster_name" "$first_host" "$dash_user" "$dash_pass" 2>&1 | grep -v "Inferring\|Using ceph image"; then
         log_info "✓ Dashboard credentials configured and verified"
     else
         log_info "⚠ Warning: Could not verify credentials. Authentication may fail."
@@ -156,6 +190,8 @@ main() {
 
     echo "✅ Success! Cluster '$cluster_name' is created."
     echo "You can now manage it with: ceph-hub $cluster_name ceph -s"
+    
+    exit 0
 }
 
 main "$@"

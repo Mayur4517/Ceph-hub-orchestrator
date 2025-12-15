@@ -431,185 +431,121 @@ export default function MultiClusterDashboard() {
           </Stack>
         </Stack>
 
-        {/* Dashboard Layout: 2x2 Grid for Metrics + Right Sidebar for OSD Status */}
-        <Box sx={{ display: 'flex', gap: 3, mb: 4, flexWrap: 'wrap' }}>
-          {/* Left section - 2x2 Grid of 4 widgets */}
-          <Box sx={{ flex: '1 1 65%', minWidth: '600px' }}>
-            <Grid container spacing={3}>
-              {/* Row 1 */}
-              <Grid item xs={6}>
-                <StatsCard
-                  title="Total Clusters"
-                  value={stats.totalClusters}
-                  subtitle={`${stats.onlineClusters} online, ${stats.offlineClusters} offline`}
-                  color="primary"
-                />
-              </Grid>
+        {/* Dashboard Layout: 2x3 Grid for Metrics (including OSD Status as widget) */}
+        <Grid container spacing={3} sx={{ mb: 4 }}>
+          {/* Row 1 */}
+          <Grid item xs={12} sm={6} md={4}>
+            <StatsCard
+              title="Total Clusters"
+              value={stats.totalClusters}
+              subtitle={`${stats.onlineClusters} online, ${stats.offlineClusters} offline`}
+              color="primary"
+            />
+          </Grid>
 
-              <Grid item xs={6}>
-                <StatsCard
-                  title="Total Capacity"
-                  value={formatBytes(stats.totalCapacity)}
-                  subtitle={`Used: ${formatBytes(stats.usedCapacity)}`}
-                  color="success"
-                />
-              </Grid>
+          <Grid item xs={12} sm={6} md={4}>
+            <StatsCard
+              title="Total Capacity"
+              value={formatBytes(stats.totalCapacity)}
+              subtitle={`Used: ${formatBytes(stats.usedCapacity)}`}
+              color="success"
+            />
+          </Grid>
 
-              {/* Row 2 */}
-              <Grid item xs={6}>
-                <StatsCard
-                  title="Total Pools"
-                  value={stats.totalPools}
-                  subtitle="Across all clusters"
-                  color="info"
-                />
-              </Grid>
+          <Grid item xs={12} sm={6} md={4}>
+            <StatsCard
+              title="Total Pools"
+              value={stats.totalPools}
+              subtitle="Across all clusters"
+              color="info"
+            />
+          </Grid>
 
-              <Grid item xs={6}>
-                <StatsCard
-                  title="Total Hosts"
-                  value={stats.totalHosts}
-                  subtitle="Across all clusters"
-                  color="warning"
-                />
-              </Grid>
-            </Grid>
-          </Box>
+          {/* Row 2 */}
+          <Grid item xs={12} sm={6} md={4}>
+            <StatsCard
+              title="Total Hosts"
+              value={stats.totalHosts}
+              subtitle="Across all clusters"
+              color="warning"
+            />
+          </Grid>
 
-          {/* Right Sidebar - OSD Status Panel (spans full height of 2x2 grid) */}
-          <Box sx={{ flex: '1 1 30%', minWidth: '300px' }}>
+          {/* OSD Status Panel - Same size as other widgets */}
+          <Grid item xs={12} sm={6} md={4}>
             <Card
               elevation={0}
               sx={{
                 height: '100%',
-                minHeight: '420px',
+                minHeight: '200px',
                 borderLeft: `4px solid ${theme.palette.info.main}`,
                 background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.1)} 0%, ${alpha(theme.palette.info.main, 0.05)} 100%)`,
               }}
             >
-              <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+              <CardContent>
                 <Typography variant="h6" fontWeight="bold" gutterBottom>
-                  OSD Status Panel
+                  OSD Status
                 </Typography>
-                <Divider sx={{ my: 2 }} />
-
-                {/* Donut Chart for capacity */}
-                <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3, flex: 1 }}>
-                  <Box sx={{ width: 180, height: 180, position: 'relative' }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={[
-                            { name: 'Used', value: stats.usedCapacity },
-                            { name: 'Available', value: stats.totalCapacity - stats.usedCapacity }
-                          ]}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={55}
-                          outerRadius={85}
-                          dataKey="value"
-                        >
-                          <Cell fill={theme.palette.error.main} />
-                          <Cell fill={theme.palette.success.main} />
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <Box
-                      sx={{
-                        position: 'absolute',
-                        top: '50%',
-                        left: '50%',
-                        transform: 'translate(-50%, -50%)',
-                        textAlign: 'center'
-                      }}
-                    >
-                      <Typography variant="h3" fontWeight="bold" color="primary">
-                        {stats.totalCapacity > 0 ? ((stats.usedCapacity / stats.totalCapacity) * 100).toFixed(0) : 0}%
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Used
-                      </Typography>
-                    </Box>
-                  </Box>
-                </Box>
-
-                {/* OSD Summary */}
-                <Typography variant="subtitle2" fontWeight="bold" gutterBottom sx={{ color: theme.palette.info.main }}>
-                  OSD Summary
-                </Typography>
-                <Stack spacing={1.5} sx={{ mt: 2 }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" color="text.secondary">
-                      Total OSDs:
-                    </Typography>
-                    <Typography variant="body2" fontWeight="bold" color="primary">
+                
+                {/* OSD Summary - Compact */}
+                <Stack spacing={2} sx={{ mt: 2 }}>
+                  <Box sx={{ textAlign: 'center' }}>
+                    <Typography variant="h2" fontWeight="bold" color="primary">
                       {clusters.reduce((sum, c) => {
                         const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
                         return sum + (osdStats.num_osds || 0);
                       }, 0)}
                     </Typography>
-                  </Stack>
-                  
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
                     <Typography variant="body2" color="text.secondary">
-                      Up:
+                      Total OSDs
                     </Typography>
-                    <Typography variant="body2" fontWeight="bold" sx={{ color: theme.palette.success.main }}>
-                      {clusters.reduce((sum, c) => {
-                        const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
-                        return sum + (osdStats.num_up_osds || 0);
-                      }, 0)}
-                    </Typography>
+                  </Box>
+
+                  <Stack direction="row" spacing={2} justifyContent="center">
+                    <Box sx={{ textAlign: 'center' }}>
+                      <Typography variant="h4" fontWeight="bold" sx={{ color: theme.palette.success.main }}>
+                        {clusters.reduce((sum, c) => {
+                          const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
+                          return sum + (osdStats.num_up_osds || 0);
+                        }, 0)}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Up
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ textAlign: 'center' }}>
+                      <Typography variant="h4" fontWeight="bold" sx={{ color: theme.palette.error.main }}>
+                        {clusters.reduce((sum, c) => {
+                          const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
+                          const total = osdStats.num_osds || 0;
+                          const up = osdStats.num_up_osds || 0;
+                          return sum + (total - up);
+                        }, 0)}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Down
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ textAlign: 'center' }}>
+                      <Typography variant="h4" fontWeight="bold" sx={{ color: theme.palette.info.main }}>
+                        {clusters.reduce((sum, c) => {
+                          const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
+                          return sum + (osdStats.num_in_osds || 0);
+                        }, 0)}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        In
+                      </Typography>
+                    </Box>
                   </Stack>
 
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" color="text.secondary">
-                      Down:
-                    </Typography>
-                    <Typography variant="body2" fontWeight="bold" color="error">
-                      {clusters.reduce((sum, c) => {
-                        const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
-                        const total = osdStats.num_osds || 0;
-                        const up = osdStats.num_up_osds || 0;
-                        return sum + (total - up);
-                      }, 0)}
-                    </Typography>
-                  </Stack>
-
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" color="text.secondary">
-                      Rebalancing:
-                    </Typography>
-                    <Typography variant="body2" fontWeight="bold" color="warning.main">
-                      {clusters.reduce((sum, c) => {
-                        const pgSummary = c.summary?.pg_summary || c.health?.pg_summary || {};
-                        const states = pgSummary.by_state || [];
-                        const rebalancing = states.filter(s => 
-                          s.state?.includes('backfill') || s.state?.includes('recovery')
-                        ).length;
-                        return sum + rebalancing;
-                      }, 0)}
-                    </Typography>
-                  </Stack>
                 </Stack>
-
-                {/* Cluster breakdown */}
-                <Divider sx={{ my: 2 }} />
-                <Typography variant="caption" color="text.secondary" fontWeight={600} textTransform="uppercase">
-                  Per Cluster
-                </Typography>
-                <Box sx={{ mt: 1, maxHeight: '80px', overflowY: 'auto' }}>
-                  {clusters.map((c, i) => (
-                    <Stack key={c.cluster_name} direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-                      <Box sx={{ width: 8, height: 8, bgcolor: CLUSTER_COLORS[i % CLUSTER_COLORS.length], borderRadius: '50%' }} />
-                      <Typography variant="caption" fontSize="0.7rem">{c.cluster_name}</Typography>
-                    </Stack>
-                  ))}
-                </Box>
               </CardContent>
             </Card>
-          </Box>
-        </Box>
+          </Grid>
+        </Grid>
 
         {/* Cluster Status Overview */}
         <Paper elevation={0} sx={{ p: 3, mb: 4, bgcolor: 'background.paper' }}>
@@ -709,55 +645,7 @@ export default function MultiClusterDashboard() {
           </Grid>
         </Paper>
 
-        {/* Real-Time Capacity Graph */}
-        <Paper elevation={0} sx={{ p: 3, mb: 4, bgcolor: 'background.paper' }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
-            <Typography variant="h6" fontWeight="bold">
-              Capacity Utilization (Real-Time)
-            </Typography>
-            <Chip 
-              label={`Last ${timeRange === '5m' ? '5 min' : timeRange === '15m' ? '15 min' : timeRange === '1h' ? '1 hour' : timeRange === '6h' ? '6 hours' : '24 hours'}`}
-              size="small"
-              color="primary"
-              variant="outlined"
-            />
-          </Stack>
-          <Divider sx={{ my: 2 }} />
-          {filteredTimeSeriesData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={filteredTimeSeriesData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                <XAxis 
-                  dataKey="time" 
-                  tick={{ fontSize: 12, fill: theme.palette.text.secondary }}
-                  stroke={theme.palette.text.secondary}
-                />
-                <YAxis 
-                  tick={{ fontSize: 12, fill: theme.palette.text.secondary }}
-                  stroke={theme.palette.text.secondary}
-                  label={{ value: 'TB', angle: -90, position: 'insideLeft', fill: theme.palette.text.secondary }}
-                />
-                <Tooltip content={<CustomTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                {clusters.map((cluster, index) => (
-                  <Area
-                    key={cluster.cluster_name}
-                    type="monotone"
-                    dataKey={`${cluster.cluster_name}_used`}
-                    name={cluster.cluster_name}
-                    stroke={CLUSTER_COLORS[index % CLUSTER_COLORS.length]}
-                    fill={alpha(CLUSTER_COLORS[index % CLUSTER_COLORS.length], 0.3)}
-                    strokeWidth={2}
-                  />
-                ))}
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <Box sx={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Typography color="text.secondary">Collecting data...</Typography>
-            </Box>
-          )}
-        </Paper>
+        {/* Capacity Utilization removed per request */}
 
         {/* Real-Time IOPS Graph */}
         <Paper elevation={0} sx={{ p: 3, mb: 4, bgcolor: 'background.paper' }}>

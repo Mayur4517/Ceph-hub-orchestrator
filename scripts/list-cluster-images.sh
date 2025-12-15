@@ -109,3 +109,6 @@ main() {
 
 # Run main function
 main "$@"
+
+# Explicit success exit
+exit 0

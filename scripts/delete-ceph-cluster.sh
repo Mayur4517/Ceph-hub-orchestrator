@@ -141,15 +141,59 @@ echo "--- [8/9] Ensuring /var/lib/ceph/$FSID is removed ---"
 ssh $ADMIN_USER@$BOOTSTRAP_NODE "rm -rf /var/lib/ceph/$FSID"
 echo "Removed /var/lib/ceph/$FSID."
 
-# --- [9/9] Removing '$CLUSTER_NAME' from Hub inventory ---
-echo "--- [9/9] Removing '$CLUSTER_NAME' from Hub inventory ---"
+# --- [9/10] Removing '$CLUSTER_NAME' from Hub inventory ---
+echo "--- [9/10] Removing '$CLUSTER_NAME' from Hub inventory ---"
 NEW_CONTENT=$(grep -v "^${CLUSTER_NAME}=" $HUB_INVENTORY_FILE)
 echo "$NEW_CONTENT" > $HUB_INVENTORY_FILE
+
+# --- [10/10] Removing credentials from Hub credentials file ---
+echo "--- [10/10] Removing '$CLUSTER_NAME' credentials ---"
+HUB_CREDENTIALS_FILE="/root/.ceph-hub-credentials"
+if [ -f "$HUB_CREDENTIALS_FILE" ]; then
+    CREDS_CONTENT=$(grep -v "^${CLUSTER_NAME}:" $HUB_CREDENTIALS_FILE)
+    echo "$CREDS_CONTENT" > $HUB_CREDENTIALS_FILE
+    echo "Credentials removed from $HUB_CREDENTIALS_FILE"
+else
+    echo "No credentials file found, skipping credential cleanup"
+fi
+
+# Remove cached token if exists
+TOKEN_FILE="/tmp/ceph-hub-tokens/${CLUSTER_NAME}.token"
+if [ -f "$TOKEN_FILE" ]; then
+    rm -f "$TOKEN_FILE"
+    echo "Removed cached token: $TOKEN_FILE"
+fi
+
+# --- [BONUS] Deep clean all disks on all nodes if requested ---
+if [ "$CLEAN_DISKS" = "true" ]; then
+    echo "--- [BONUS] Deep cleaning Ceph disk metadata on all nodes ---"
+    DEEP_CLEAN_SCRIPT="/usr/local/bin/deep-clean-disks.sh"
+    
+    for node in $ALL_NODES; do
+        echo "Deep cleaning node: $node"
+        
+        # Copy the deep clean script to the node
+        scp -q "$DEEP_CLEAN_SCRIPT" $ADMIN_USER@$node:/tmp/deep-clean-disks.sh 2>/dev/null || {
+            echo "Warning: Could not copy deep-clean script to $node"
+            continue
+        }
+        
+        # Execute the deep clean script
+        ssh $ADMIN_USER@$node "chmod +x /tmp/deep-clean-disks.sh && /tmp/deep-clean-disks.sh && rm -f /tmp/deep-clean-disks.sh" || {
+            echo "Warning: Deep clean failed on $node"
+            continue
+        }
+        
+        echo "✓ Deep clean completed on $node"
+    done
+    
+    echo "✓ All nodes deep cleaned - ready for fresh Ceph deployment"
+fi
 
 echo "========================================="
 echo "Cluster '$CLUSTER_NAME' has been deleted"
 if [ "$CLEAN_DISKS" = "true" ]; then
-    echo "OSD disks have been wiped clean"
+    echo "OSD disks have been wiped clean and deep cleaned"
 fi
 echo "========================================="
 

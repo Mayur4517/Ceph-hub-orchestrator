@@ -1,6 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { Box, Typography, Button, TextField, Checkbox, FormControlLabel, Select, MenuItem, Grid, IconButton, Chip, Snackbar, Alert } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
+import { 
+  Box, 
+  Typography, 
+  Button, 
+  TextField, 
+  Checkbox, 
+  FormControlLabel, 
+  Select, 
+  MenuItem, 
+  Grid, 
+  IconButton, 
+  Chip, 
+  Snackbar, 
+  Alert,
+  Paper,
+  useTheme,
+  alpha
+} from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
@@ -11,7 +27,7 @@ import SetupHost from '../components/provision/SetupHost';
 import ImportCluster from '../components/provision/ImportCluster';
 import RemoveHost from '../components/provision/RemoveHost';
 import ClusterFromSpec from '../components/provision/ClusterFromSpec';
-import TerminalOutput from '../components/provision/TerminalOutput';
+import ResizableTerminal from '../components/provision/ResizableTerminal';
 import * as CephHubAPI from "../utils/cephHubCommands";
 
 const Provision = () => {
@@ -177,10 +193,10 @@ const Provision = () => {
     setTerminalContent('Creating cluster from specification...\n');
     
     try {
-      const { specContent, specFilePath, dashUser, dashPass } = data;
+      const { specContent, specFilePath, dashUser, dashPass, clusterName } = data;
 
       await CephHubAPI.createFromSpec(
-        { specContent, specFilePath, dashboardUser: dashUser, dashboardPass: dashPass },
+        { specContent, specFilePath, dashboardUser: dashUser, dashboardPass: dashPass, clusterName },
         (output) => {
           setTerminalContent(prev => prev + output);
         },
@@ -310,60 +326,148 @@ const Provision = () => {
 
   // Render Helpers
   const renderNav = () => (
-    <Box noScroll sx={{ height: '100%' }}>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        {[
-          { id: 'create', label: 'Create Cluster' },
-          { id: 'add-host', label: 'Add Host' },
-          { id: 'remove-host', label: 'Remove Host' },
-          { id: 'setup-host', label: 'Setup Host' },
-          { id: 'images', label: 'Cluster Images' },
-          { id: 'import', label: 'Import Cluster' },
-          { id: 'spec', label: 'Cluster from Spec' },
-        ].map((item) => (
-          <Button
-            key={item.id}
-            variant={activeTab === item.id ? 'contained' : 'text'}
-            color={activeTab === item.id ? 'primary' : 'inherit'}
-            onClick={() => setActiveTab(item.id)}
-            sx={{ justifyContent: 'flex-start', textAlign: 'left' }}
-          >
-            {item.label}
-          </Button>
-        ))}
+    <Paper
+      elevation={0}
+      sx={{
+        height: '100%',
+        bgcolor: theme.palette.mode === 'dark' 
+          ? alpha('#ffffff', 0.02) 
+          : alpha('#000000', 0.01),
+        border: `1px solid ${theme.palette.divider}`,
+        borderRadius: 2,
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column'
+      }}
+    >
+      <Box
+        sx={{
+          p: 2,
+          borderBottom: `1px solid ${theme.palette.divider}`,
+          bgcolor: theme.palette.mode === 'dark'
+            ? alpha('#ffffff', 0.03)
+            : alpha('#000000', 0.02)
+        }}
+      >
+        <Typography variant="h6" fontWeight={600}>
+          Provisioning
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          Cluster Operations
+        </Typography>
       </Box>
-    </Box>
+      <Box sx={{ p: 1, overflow: 'auto', flex: 1 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          {[
+            { id: 'create', label: 'Create Cluster' },
+            { id: 'add-host', label: 'Add Host' },
+            { id: 'remove-host', label: 'Remove Host' },
+            { id: 'setup-host', label: 'Setup Host' },
+            { id: 'images', label: 'Cluster Images' },
+            { id: 'import', label: 'Import Cluster' },
+          ].map((item) => (
+            <Button
+              key={item.id}
+              variant={activeTab === item.id ? 'contained' : 'text'}
+              color={activeTab === item.id ? 'primary' : 'inherit'}
+              onClick={() => setActiveTab(item.id)}
+              sx={{ 
+                justifyContent: 'flex-start', 
+                textAlign: 'left',
+                borderRadius: 1.5,
+                px: 2,
+                py: 1,
+                textTransform: 'none',
+                fontWeight: activeTab === item.id ? 600 : 400
+              }}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </Box>
+      </Box>
+    </Paper>
   );
 
   const renderSummary = () => (
-    <Box title="Summary" sx={{ height: '100%' }}>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {summaryContent ? (
-          summaryContent
-        ) : activeTab === 'create' ? (
-          <>
-            <Box>
-              <Typography variant="caption" color="textSecondary">CLUSTER NAME</Typography>
-              <Typography variant="body1">{clusterName || '-'}</Typography>
-            </Box>
-            <Box>
-              <Typography variant="caption" color="textSecondary">VERSION</Typography>
-              <Typography variant="body1">{cephVersion}</Typography>
-            </Box>
-            <Box>
-              <Typography variant="caption" color="textSecondary">HOSTS</Typography>
-              <Typography variant="body1">{hosts.length}</Typography>
-            </Box>
-          </>
-        ) : (
-          <Typography variant="body2" color="textSecondary">Summary details for {activeTab}...</Typography>
-        )}
+    <Paper
+      elevation={0}
+      sx={{
+        height: '100%',
+        bgcolor: theme.palette.mode === 'dark' 
+          ? alpha('#ffffff', 0.02) 
+          : alpha('#000000', 0.01),
+        border: `1px solid ${theme.palette.divider}`,
+        borderRadius: 2,
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column'
+      }}
+    >
+      <Box
+        sx={{
+          p: 2,
+          borderBottom: `1px solid ${theme.palette.divider}`,
+          bgcolor: theme.palette.mode === 'dark'
+            ? alpha('#ffffff', 0.03)
+            : alpha('#000000', 0.02)
+        }}
+      >
+        <Typography variant="h6" fontWeight={600}>
+          Summary
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          Configuration Details
+        </Typography>
       </Box>
-    </Box>
+      <Box sx={{ p: 2, overflow: 'auto', flex: 1 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {summaryContent ? (
+            summaryContent
+          ) : activeTab === 'create' ? (
+            <>
+              <Box>
+                <Typography variant="caption" color="textSecondary" fontWeight={600}>
+                  CLUSTER NAME
+                </Typography>
+                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                  {clusterName || '-'}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography variant="caption" color="textSecondary" fontWeight={600}>
+                  VERSION
+                </Typography>
+                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                  {cephVersion}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography variant="caption" color="textSecondary" fontWeight={600}>
+                  HOSTS
+                </Typography>
+                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                  {hosts.length}
+                </Typography>
+              </Box>
+            </>
+          ) : (
+            <Typography variant="body2" color="textSecondary">
+              Summary details for {activeTab}...
+            </Typography>
+          )}
+        </Box>
+      </Box>
+    </Paper>
   );
 
   return (
-    <Box sx={{ height: '100%', p: 2, backgroundColor: theme.palette.background.default, overflow: 'hidden' }}>
+    <Box sx={{ 
+      height: '100%', 
+      display: 'flex', 
+      flexDirection: 'column',
+      overflow: 'hidden'
+    }}>
       <Snackbar open={notification.open} autoHideDuration={6000} onClose={handleCloseNotification}>
         <Alert onClose={handleCloseNotification} severity={notification.type} sx={{ width: '100%' }}>
           {notification.message}
@@ -373,17 +477,77 @@ const Provision = () => {
       <Box sx={{
         display: 'flex',
         flexDirection: { xs: 'column', lg: 'row' },
-        height: '100%',
-        gap: 2
+        gap: 2,
+        flex: 1,
+        overflow: 'hidden',
+        p: 2
       }}>
         {/* Navigation - Fixed width on desktop */}
-        <Box sx={{ width: { xs: '100%', lg: 240 }, flexShrink: 0, height: { xs: 'auto', lg: '100%' } }}>
+        <Box sx={{ 
+          width: { xs: '100%', lg: 260 }, 
+          flexShrink: 0, 
+          height: { xs: 'auto', lg: '100%' },
+          minHeight: { xs: 'auto', lg: 0 }
+        }}>
           {renderNav()}
         </Box>
 
-        {/* Main Content - Fills remaining space */}
-        <Box sx={{ flex: 1, minWidth: 0, height: '100%', overflow: 'hidden' }}>
-          <Box title={activeTab === 'create' ? 'Create New Cluster' : activeTab.replace('-', ' ').toUpperCase()} sx={{ height: '100%' }}>
+        {/* Main Content - Fills remaining space with scroll */}
+        <Box sx={{ 
+          flex: 1, 
+          minWidth: 0, 
+          height: { xs: 'auto', lg: '100%' },
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden'
+        }}>
+          <Paper
+            elevation={0}
+            sx={{
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              bgcolor: theme.palette.mode === 'dark' 
+                ? alpha('#ffffff', 0.02) 
+                : alpha('#000000', 0.01),
+              border: `1px solid ${theme.palette.divider}`,
+              borderRadius: 2,
+              overflow: 'hidden'
+            }}
+          >
+            <Box
+              sx={{
+                p: 2,
+                borderBottom: `1px solid ${theme.palette.divider}`,
+                bgcolor: theme.palette.mode === 'dark'
+                  ? alpha('#ffffff', 0.03)
+                  : alpha('#000000', 0.02)
+              }}
+            >
+              <Typography variant="h6" fontWeight={600}>
+                {activeTab === 'create' && 'Create New Cluster'}
+                {activeTab === 'images' && 'Cluster Images'}
+                {activeTab === 'add-host' && 'Add Host'}
+                {activeTab === 'remove-host' && 'Remove Host'}
+                {activeTab === 'setup-host' && 'Setup Host'}
+                {activeTab === 'import' && 'Import Cluster'}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {activeTab === 'create' && 'Configure and deploy a new Ceph cluster'}
+                {activeTab === 'images' && 'Manage cluster configuration images'}
+                {activeTab === 'add-host' && 'Add hosts to existing clusters'}
+                {activeTab === 'remove-host' && 'Remove hosts from clusters'}
+                {activeTab === 'setup-host' && 'Prepare hosts for Ceph deployment'}
+                {activeTab === 'import' && 'Import existing Ceph cluster'}
+              </Typography>
+            </Box>
+
+            {/* Scrollable content area */}
+            <Box sx={{ 
+              flex: 1, 
+              overflow: 'auto',
+              p: 3
+            }}>
             {activeTab === 'create' && (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <TextField
@@ -440,63 +604,107 @@ const Provision = () => {
                   />
                 )}
 
-                <Typography variant="h3" sx={{ mt: 2 }}>Hosts</Typography>
-                {hosts.map((host, index) => (
-                  <Box key={index} sx={{ p: 2, border: `1px solid ${theme.palette.divider}`, borderRadius: 1 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
-                      <Typography variant="subtitle2">Host {index + 1}</Typography>
-                      {hosts.length > 1 && (
-                        <IconButton size="small" onClick={() => removeHost(index)} color="error">
-                          <DeleteIcon />
-                        </IconButton>
-                      )}
-                    </Box>
-                    <Grid container spacing={2}>
-                      <Grid item xs={12} sm={samePassword ? 12 : 6}>
-                        <TextField
-                          label="IP Address / FQDN"
-                          value={host.ip}
-                          onChange={(e) => updateHost(index, 'ip', e.target.value)}
-                          fullWidth
-                          size="small"
-                        />
-                      </Grid>
-                      {!samePassword && (
-                        <Grid item xs={12} sm={6}>
-                          <TextField
-                            label="Password"
-                            type="password"
-                            value={host.password}
-                            onChange={(e) => updateHost(index, 'password', e.target.value)}
-                            fullWidth
-                            size="small"
-                          />
+                <Box sx={{ mt: 2 }}>
+                  <Typography variant="h6" sx={{ mb: 2 }}>Hosts</Typography>
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {hosts.map((host, index) => (
+                      <Paper
+                        key={index}
+                        elevation={0}
+                        sx={{
+                          p: 2,
+                          border: `1px solid ${theme.palette.divider}`,
+                          borderRadius: 2,
+                          bgcolor: theme.palette.mode === 'dark'
+                            ? alpha('#ffffff', 0.02)
+                            : alpha('#000000', 0.01)
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
+                          <Typography variant="subtitle2" fontWeight={600}>
+                            Host {index + 1}
+                          </Typography>
+                          {hosts.length > 1 && (
+                            <IconButton size="small" onClick={() => removeHost(index)} color="error">
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          )}
+                        </Box>
+                        <Grid container spacing={2}>
+                          <Grid item xs={12} sm={samePassword ? 12 : 6}>
+                            <TextField
+                              label="IP Address / FQDN"
+                              value={host.ip}
+                              onChange={(e) => updateHost(index, 'ip', e.target.value)}
+                              fullWidth
+                              size="small"
+                            />
+                          </Grid>
+                          {!samePassword && (
+                            <Grid item xs={12} sm={6}>
+                              <TextField
+                                label="Password"
+                                type="password"
+                                value={host.password}
+                                onChange={(e) => updateHost(index, 'password', e.target.value)}
+                                fullWidth
+                                size="small"
+                              />
+                            </Grid>
+                          )}
                         </Grid>
-                      )}
-                    </Grid>
-                    <Box sx={{ mt: 2 }}>
-                      <Typography variant="caption" color="textSecondary" sx={{ mb: 1, display: 'block' }}>SERVICES</Typography>
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                        {availableLabels.map((label) => (
-                          <Chip
-                            key={label}
-                            label={label}
-                            size="small"
-                            onClick={() => toggleLabelForHost(index, label)}
-                            color={host.labels.includes(label) ? 'primary' : 'default'}
-                            variant={host.labels.includes(label) ? 'filled' : 'outlined'}
-                          />
-                        ))}
-                      </Box>
-                    </Box>
+                        <Box sx={{ mt: 2 }}>
+                          <Typography variant="caption" color="textSecondary" sx={{ mb: 1, display: 'block', fontWeight: 600 }}>
+                            SERVICES
+                          </Typography>
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                            {availableLabels.map((label) => (
+                              <Chip
+                                key={label}
+                                label={label}
+                                size="small"
+                                onClick={() => toggleLabelForHost(index, label)}
+                                color={host.labels.includes(label) ? 'primary' : 'default'}
+                                variant={host.labels.includes(label) ? 'filled' : 'outlined'}
+                              />
+                            ))}
+                          </Box>
+                        </Box>
+                      </Paper>
+                    ))}
                   </Box>
-                ))}
-                <Button startIcon={<AddIcon />} onClick={addHost} variant="outlined" sx={{ alignSelf: 'flex-start' }}>
+                </Box>
+
+                <Button 
+                  startIcon={<AddIcon />} 
+                  onClick={addHost} 
+                  variant="outlined" 
+                  sx={{ 
+                    alignSelf: 'flex-start',
+                    textTransform: 'none'
+                  }}
+                >
                   Add Host
                 </Button>
 
-                <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
-                  <Button variant="contained" size="large" onClick={handleCreateCluster} disabled={isTaskRunning}>
+                <Box sx={{ 
+                  display: 'flex', 
+                  justifyContent: 'flex-end', 
+                  mt: 2,
+                  pt: 2,
+                  borderTop: `1px solid ${theme.palette.divider}`
+                }}>
+                  <Button 
+                    variant="contained" 
+                    size="large" 
+                    onClick={handleCreateCluster} 
+                    disabled={isTaskRunning}
+                    sx={{ 
+                      minWidth: 160,
+                      textTransform: 'none',
+                      fontWeight: 600
+                    }}
+                  >
                     Create Cluster
                   </Button>
                 </Box>
@@ -520,11 +728,8 @@ const Provision = () => {
             {activeTab === 'import' && (
               <ImportCluster onRun={handleImportCluster} isTaskRunning={isTaskRunning} />
             )}
-
-            {activeTab === 'spec' && (
-              <ClusterFromSpec onRun={handleSpecFile} isTaskRunning={isTaskRunning} />
-            )}
           </Box>
+        </Paper>
         </Box>
 
         {/* Summary - Fixed width on desktop */}
@@ -533,31 +738,14 @@ const Provision = () => {
         </Box>
       </Box>
 
-      {/* Terminal Output - Show when operations are running */}
-      {terminalVisible && (
-        <Box sx={{ 
-          position: 'fixed', 
-          bottom: 0, 
-          left: 0, 
-          right: 0, 
-          height: '40vh',
-          zIndex: 1300,
-          backgroundColor: theme.palette.background.paper,
-          borderTop: `2px solid ${theme.palette.primary.main}`
-        }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', p: 1, backgroundColor: theme.palette.background.default }}>
-            <Typography variant="h6">Operation Output</Typography>
-            <Button 
-              size="small" 
-              onClick={() => setTerminalVisible(false)}
-              disabled={isTaskRunning}
-            >
-              {isTaskRunning ? 'Running...' : 'Hide'}
-            </Button>
-          </Box>
-          <TerminalOutput content={terminalContent} />
-        </Box>
-      )}
+      {/* Terminal Output - Resizable */}
+      <ResizableTerminal
+        content={terminalContent}
+        visible={terminalVisible}
+        onClose={() => setTerminalVisible(false)}
+        isRunning={isTaskRunning}
+        title="Operation Output"
+      />
     </Box>
   );
 };

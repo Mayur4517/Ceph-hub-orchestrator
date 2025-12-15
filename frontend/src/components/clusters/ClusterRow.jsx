@@ -1,7 +1,7 @@
 import React from 'react';
 import '../../styles/styles.css';
 
-export const ClusterRow = ({ cluster, index, isExpanded, onToggleExpand, onDelete, onClusterClick }) => {
+export const ClusterRow = ({ cluster, index, isExpanded, onToggleExpand, onDelete, onClusterClick, onFixAuth, isDeleting = false }) => {
   const getHealthClass = (status) => {
     if (!status) return 'health-unknown';
     if (status === "HEALTH_OK" || status === 'ok' || status === 'OK') return "health-ok";
@@ -11,12 +11,103 @@ export const ClusterRow = ({ cluster, index, isExpanded, onToggleExpand, onDelet
 
   const name = cluster.cluster_name;
 
+  // If cluster is being deleted, show terminating status
+  if (isDeleting) {
+    return (
+      <>
+        <tr data-cluster-name={name} style={{ opacity: 0.7 }}>
+          <td>
+            <span style={{ color: '#666' }}>⏳</span>
+          </td>
+          <td>{index}</td>
+          <td>
+            <span className="cluster-link" style={{ color: '#206f7a' }}>{name}</span>
+          </td>
+          <td>-</td>
+          <td>
+            <span 
+              style={{ 
+                backgroundColor: '#f59e0b', 
+                color: '#fff', 
+                padding: '4px 8px', 
+                borderRadius: 12, 
+                fontWeight: 600, 
+                fontSize: 12,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <span className="spinner-small" style={{
+                display: 'inline-block',
+                width: '12px',
+                height: '12px',
+                border: '2px solid rgba(255,255,255,0.3)',
+                borderTopColor: '#fff',
+                borderRadius: '50%',
+                animation: 'spin 0.8s linear infinite'
+              }}></span>
+              Terminating
+            </span>
+          </td>
+          <td>-</td>
+          <td>-</td>
+          <td>-</td>
+          <td>-</td>
+          <td>-</td>
+          <td className="actions-cell">
+            <button className="btn-icon" disabled title="Deleting cluster" style={{ opacity: 0.5, cursor: 'not-allowed' }}>
+              🗑️
+            </button>
+          </td>
+        </tr>
+      </>
+    );
+  }
+
   // Determine online status more robustly
   const rawStatus = cluster.health?.health?.status || cluster.health?.status || null;
   const isOnline = !!(rawStatus && rawStatus !== 'offline' && rawStatus !== 'unreachable') || (cluster.hosts && cluster.hosts.length > 0);
 
+  // Get node status information from cluster data
+  const nodeStatus = cluster.node_status; // 'up' or 'down'
+  const status = cluster.status; // 'node_down', 'auth_error', or 'needs_auth'
+  const mgrIp = cluster.mgr_ip;
+  const needsAuth = cluster.needs_auth; // true if credentials not set
+
+  // Determine status badge and message for offline clusters
+  const getOfflineStatus = () => {
+    if (status === 'needs_auth') {
+      return {
+        label: '🔐 Needs Authentication',
+        bg: '#3b82f6',
+        title: 'Set dashboard credentials to access this cluster'
+      };
+    } else if (status === 'node_down' && nodeStatus === 'down') {
+      return {
+        label: '🔴 Manager Node Down',
+        bg: '#dc2626',
+        title: mgrIp ? `Manager node ${mgrIp} is unreachable` : 'Manager node is unreachable'
+      };
+    } else if (status === 'auth_error' && nodeStatus === 'up') {
+      return {
+        label: '🔑 Auth Error',
+        bg: '#f59e0b',
+        title: 'Authentication error - Click 🔐 to fix'
+      };
+    } else {
+      return {
+        label: 'Offline',
+        bg: '#dc2626',
+        title: 'Cluster is offline'
+      };
+    }
+  };
+
   // If offline, render a simplified offline row (hide health and metric values)
   if (!isOnline) {
+    const offlineStatus = getOfflineStatus();
+    
     return (
       <>
         <tr data-cluster-name={name} onClick={() => onToggleExpand(name)} style={{ cursor: 'pointer', opacity: 0.6 }}>
@@ -25,11 +116,29 @@ export const ClusterRow = ({ cluster, index, isExpanded, onToggleExpand, onDelet
           </td>
           <td>{index}</td>
           <td>
-            <span className="cluster-link" style={{ color: '#4a9eff' }}>{name}</span>
+            <span className="cluster-link" style={{ color: '#25828e' }}>{name}</span>
+            {mgrIp && (
+              <div style={{ fontSize: '11px', color: '#888', marginTop: '2px' }}>
+                Manager: {mgrIp}
+              </div>
+            )}
           </td>
           <td>-</td>
           <td>
-            <span style={{ backgroundColor: '#dc2626', color: '#fff', padding: '4px 8px', borderRadius: 12, fontWeight: 600, fontSize: 12 }}>Offline</span>
+            <span 
+              style={{ 
+                backgroundColor: offlineStatus.bg, 
+                color: '#fff', 
+                padding: '4px 8px', 
+                borderRadius: 12, 
+                fontWeight: 600, 
+                fontSize: 12,
+                cursor: 'help'
+              }}
+              title={offlineStatus.title}
+            >
+              {offlineStatus.label}
+            </span>
           </td>
           <td>-</td>
           <td>-</td>
@@ -37,6 +146,14 @@ export const ClusterRow = ({ cluster, index, isExpanded, onToggleExpand, onDelet
           <td>-</td>
           <td>-</td>
           <td className="actions-cell">
+            <button 
+              className="btn-icon" 
+              onClick={(e) => { e.stopPropagation(); onFixAuth(name, cluster.ips, needsAuth); }} 
+              title={needsAuth ? "Set Dashboard Credentials" : "Change Dashboard Password"}
+              style={{ marginRight: '8px', color: '#25828e' }}
+            >
+              🔐
+            </button>
             <button className="btn-icon" onClick={(e) => { e.stopPropagation(); onDelete(name); }} title="Delete">
               🗑️
             </button>
@@ -125,18 +242,18 @@ export const ClusterRow = ({ cluster, index, isExpanded, onToggleExpand, onDelet
               target="_blank" 
               rel="noopener noreferrer"
               className="cluster-link" 
-              style={{ color: '#4a9eff', textDecoration: 'underline' }}
+              style={{ color: '#25828e', textDecoration: 'underline' }}
               onClick={(e) => e.stopPropagation()}
             >
               {name}
             </a>
           ) : (
-            <span className="cluster-link" style={{ color: '#4a9eff' }}>{name}</span>
+            <span className="cluster-link" style={{ color: '#25828e' }}>{name}</span>
           )}
         </td>
         <td style={{ fontSize: '0.85em', color: '#aaa' }}>{fsid}</td>
         <td>
-          <span style={{ backgroundColor: '#0dc02bff', color: '#fff', padding: '4px 8px', borderRadius: 12, fontWeight: 600, fontSize: 12 }}>Online</span>
+          <span style={{ backgroundColor: '#089949', color: '#fff', padding: '4px 8px', borderRadius: 12, fontWeight: 600, fontSize: 12 }}>Online</span>
         </td>
         <td>{hostsCount}</td>
         <td>{health ? <span className={`status-label ${health_class}`}>{health}</span> : '-'}</td>
@@ -144,6 +261,14 @@ export const ClusterRow = ({ cluster, index, isExpanded, onToggleExpand, onDelet
         <td>{pgNum}</td>
         <td>{usedText}</td>
         <td className="actions-cell">
+          <button 
+            className="btn-icon" 
+            onClick={(e) => { e.stopPropagation(); onFixAuth(name, cluster.ips, needsAuth); }} 
+            title={needsAuth ? "Set Dashboard Credentials" : "Change Dashboard Password"}
+            style={{ marginRight: '8px', color: '#25828e' }}
+          >
+            🔐
+          </button>
           <button className="btn-icon" onClick={(e) => { e.stopPropagation(); onDelete(name); }} title="Delete">
             🗑️
           </button>

@@ -50,13 +50,46 @@ force_set_password() {
     
     log "Setting password for user '$username' on cluster '$cluster_name'..."
     
-    # Use bash to create file inside container and set password
-    ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
-        "echo '$new_password' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-set-password $username --force-password -i /tmp/pass.txt'" \
-        2>&1 | grep -v "Inferring\|Using\|docker.io" >&2
+    # First, ensure user exists and is enabled
+    log "Checking if user exists..."
+    local user_exists
+    user_exists=$(ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
+        "cephadm shell -- ceph dashboard ac-user-show $username 2>/dev/null" 2>/dev/null || echo "null")
+    
+    if [ "$user_exists" = "null" ]; then
+        log "User '$username' does not exist, creating..."
+        ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
+            "echo '$new_password' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-create $username administrator -i /tmp/pass.txt'" \
+            2>&1 | grep -v "Inferring\|Using\|docker.io" >&2
+    else
+        # Use bash to create file inside container and set password
+        ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
+            "echo '$new_password' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-set-password $username --force-password -i /tmp/pass.txt && rm -f /tmp/pass.txt'" \
+            2>&1 | grep -v "Inferring\|Using\|docker.io" >&2
+    fi
     
     if [ $? -eq 0 ]; then
         log "✓ Password updated successfully for '$username' on '$cluster_name'"
+        
+        # CRITICAL: Always enable the user after password change
+        # The --force-password flag disables the user as a security measure
+        log "Enabling user '$username'..."
+        ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
+            "cephadm shell -- ceph dashboard ac-user-enable $username" \
+            2>&1 | grep -v "Inferring\|Using\|docker.io" >&2
+        
+        if [ $? -eq 0 ]; then
+            log "✓ User '$username' enabled successfully"
+        else
+            log "⚠ Warning: Could not enable user '$username', may need manual enable"
+        fi
+        
+        # Set pwdUpdateRequired to false to prevent forced password change
+        log "Disabling password update requirement..."
+        ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
+            "cephadm shell -- ceph dashboard ac-user-set-password-hash $username -i <(ceph dashboard ac-user-show $username | jq -r .password)" \
+            2>&1 | grep -v "Inferring\|Using\|docker.io" >&2 || true
+        
         return 0
     else
         log "✗ Failed to update password for '$username' on '$cluster_name'"
@@ -80,21 +113,28 @@ main() {
     local existing_cred
     existing_cred=$(grep "^${cluster_name}:" "$CREDENTIALS_FILE" 2>/dev/null || true)
     
-    if [ -n "$existing_cred" ]; then
-        # Extract existing password
-        password=$(echo "$existing_cred" | cut -d':' -f3)
-        log "Found existing credentials for '$cluster_name'"
-    else
-        # Generate random password if not provided
-        if [ -z "$password" ]; then
+    # If password not provided as parameter, use existing or generate
+    if [ -z "$password" ]; then
+        if [ -n "$existing_cred" ]; then
+            # Extract existing password
+            password=$(echo "$existing_cred" | cut -d':' -f3)
+            log "Found existing credentials for '$cluster_name'"
+        else
+            # Generate random password if not provided
             password="Admin@$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-10)"
             log "Generated random password for '$cluster_name'"
         fi
+    else
+        log "Using provided password for '$cluster_name'"
     fi
     
-    # Check if password update is required
-    if check_password_update_required "$cluster_name" "$mgr_ip" "$username"; then
-        log "Password update required for '$cluster_name', forcing password reset..."
+    # Check if FORCE_UPDATE is set (from UI) or if password update is required
+    if [ "${FORCE_UPDATE:-false}" = "true" ] || check_password_update_required "$cluster_name" "$mgr_ip" "$username"; then
+        if [ "${FORCE_UPDATE:-false}" = "true" ]; then
+            log "Force updating password for '$cluster_name' (UI request)..."
+        else
+            log "Password update required for '$cluster_name', forcing password reset..."
+        fi
         
         if force_set_password "$cluster_name" "$mgr_ip" "$username" "$password"; then
             # Update credentials file

@@ -8,6 +8,7 @@ import Provision from './pages/Provision';
 import ClustersView from './pages/ClustersView';
 import MultiTabTerminal from './components/Terminal/MultiTabTerminal';
 import MultiClusterDashboard from './pages/MultiClusterDashboard';
+import Login from './pages/Login';
 
 function App() {
   // Persist active view in localStorage
@@ -18,17 +19,17 @@ function App() {
   const [selectedCluster, setSelectedCluster] = useState(null);
   const [cephState, setCephState] = useState({ notifications: 0, username: '' });
   const [terminalVisible, setTerminalVisible] = useState(false);
-  
+
   // Theme state - default to dark mode, persist in localStorage
   const [themeMode, setThemeMode] = useState(() => {
     const savedTheme = localStorage.getItem('themeMode');
     return savedTheme || 'dark';
   });
 
-  // Sync theme mode with body class and localStorage
+  const [authToken, setAuthToken] = useState(() => localStorage.getItem('ceph_hub_jwt') || '');
+
+  // Persist theme mode to localStorage
   useEffect(() => {
-    document.body.classList.remove('dark-mode', 'light-mode');
-    document.body.classList.add(`${themeMode}-mode`);
     localStorage.setItem('themeMode', themeMode);
   }, [themeMode]);
 
@@ -151,24 +152,35 @@ function App() {
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
+  const handleLogout = () => {
+    localStorage.removeItem('ceph_hub_jwt');
+    localStorage.removeItem('ceph_hub_user');
+    setAuthToken('');
+  };
+
   return (
     <ThemeProvider theme={currentTheme}>
       <CssBaseline />
-      <GlobalLayout
+      {authToken ? (
+        <GlobalLayout
         activeTab={activeView}
         onTabChange={handleTabChange}
         showCephControls={activeView === 'clusters' && selectedCluster !== null}
         onCephControlClick={handleCephControlClick}
         cephState={cephState}
         themeMode={themeMode}
+        onLogout={handleLogout}
       >
         {renderContent()}
       </GlobalLayout>
-      
+      ) : (
+        <Login onLoginSuccess={() => setAuthToken(localStorage.getItem('ceph_hub_jwt') || '')} />
+      )}
+
       {/* Floating Terminal Window */}
-      <MultiTabTerminal 
-        visible={terminalVisible} 
-        onClose={() => setTerminalVisible(false)} 
+      <MultiTabTerminal
+        visible={terminalVisible}
+        onClose={() => setTerminalVisible(false)}
       />
     </ThemeProvider>
   );

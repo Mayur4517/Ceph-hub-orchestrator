@@ -8,11 +8,11 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  /* Zoho-Style Tokens */
+  /* Unified Teal Theme */
   --surface-bg: #0F0F0F;
   --surface-bg-light: #1A1A1A;
   --primary-accent: #25828e;
-  --secondary-accent: #00B8D9;
+  --secondary-accent: #2e99a6;
   --text-main: #EDEDED;
   --text-muted: #A0A0A0;
   --placeholder: rgba(37, 130, 142, 0.18);
@@ -38,11 +38,11 @@
     --color-border: #e2e8f0;
     --color-text: #0f172a;
     --color-text-secondary: #64748b;
-    --color-primary: #3b82f6;
-    --color-primary-hover: #2563eb;
+    --color-primary: #25828e;
+    --color-primary-hover: #2e99a6;
     --color-secondary: #94a3b8;
     --color-secondary-hover: #64748b;
-    --color-green: #16a34a;
+    --color-green: #089949;
     --color-orange: #d97706;
     --color-red: #dc2626;
     --color-red-hover: #b91c1c;
@@ -82,11 +82,11 @@ body.dark-mode {
   --color-border: #333333;
   --color-text: #ffffff;
   --color-text-secondary: #a0a0a0;
-  --color-primary: #3b82f6;
-  --color-primary-hover: #2563eb;
+  --color-primary: #25828e;
+  --color-primary-hover: #2e99a6;
   --color-secondary: #64748b;
   --color-secondary-hover: #475569;
-  --color-green: #22c55e;
+  --color-green: #089949;
   --color-orange: #f59e0b;
   --color-red: #ef4444;
   --color-red-hover: #dc2626;

@@ -24,7 +24,7 @@ const colors = {
     slate: '#1f1f1f',          // Card background
     charcoal: '#262626',       // Hover states
   },
-  
+
   // Neutrals - Primary Palette
   grey: {
     50: '#fafafa',
@@ -38,23 +38,23 @@ const colors = {
     800: '#262626',
     900: '#171717',
   },
-  
-  // Deep Blue - Minimal Strategic Accent
-  blue: {
-    primary: '#1e40af',        // Primary actions
-    hover: '#3b82f6',          // Hover state
-    light: '#60a5fa',          // Highlights
-    dark: '#1e3a8a',           // Pressed state
+
+  // Teal - Primary Brand Color
+  teal: {
+    primary: '#25828e',        // Primary actions
+    hover: '#2e99a6',          // Hover state
+    light: '#3ab0be',          // Highlights
+    dark: '#1d6a75',           // Pressed state
   },
-  
-  // Status Colors - Muted, Professional
+
+  // Status Colors - Keep green for success, red for errors
   status: {
-    success: '#059669',        // Emerald
-    warning: '#d97706',        // Amber
-    error: '#dc2626',          // Red
-    info: '#0891b2',           // Cyan
+    success: '#089949',        // Green for success
+    warning: '#d97706',        // Amber (kept for warnings)
+    error: '#dc2626',          // Red (kept for errors)
+    info: '#25828e',           // Primary teal
   },
-  
+
   // Semantic Colors
   text: {
     primary: '#d4d4d4',        // Main content
@@ -62,17 +62,17 @@ const colors = {
     tertiary: '#737373',       // Disabled/placeholder
     inverse: '#171717',        // On light backgrounds
   },
-  
+
   // Borders & Dividers
   border: {
     subtle: '#2a2a2a',
     medium: '#404040',
     strong: '#525252',
   },
-  
+
   // Ceph-Specific Health Colors
   ceph: {
-    healthy: '#059669',
+    healthy: '#089949',
     warning: '#d97706',
     error: '#dc2626',
     unknown: '#6b7280',
@@ -89,7 +89,7 @@ const typography = {
     primary: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
     mono: "'JetBrains Mono', 'Courier New', monospace",
   },
-  
+
   // Type Scale (Major Third - 1.250)
   scale: {
     xs: '0.688rem',      // 11px
@@ -103,7 +103,7 @@ const typography = {
     '4xl': '2rem',       // 32px - H2
     '5xl': '2.5rem',     // 40px - H1
   },
-  
+
   // Font Weights
   weight: {
     regular: 400,
@@ -111,7 +111,7 @@ const typography = {
     semibold: 600,
     bold: 700,
   },
-  
+
   // Line Heights
   lineHeight: {
     tight: 1.25,
@@ -157,9 +157,9 @@ export const darkTheme = createTheme({
   palette: {
     mode: 'dark',
     primary: {
-      main: colors.blue.primary,
-      light: colors.blue.light,
-      dark: colors.blue.dark,
+      main: colors.teal.primary,
+      light: colors.teal.light,
+      dark: colors.teal.dark,
       contrastText: '#ffffff',
     },
     secondary: {
@@ -179,9 +179,9 @@ export const darkTheme = createTheme({
       dark: '#b45309',
     },
     info: {
-      main: colors.status.info,
-      light: '#06b6d4',
-      dark: '#0e7490',
+      main: colors.teal.primary,
+      light: colors.teal.light,
+      dark: colors.teal.dark,
     },
     success: {
       main: colors.status.success,
@@ -207,7 +207,7 @@ export const darkTheme = createTheme({
       disabledBackground: colors.grey[800],
     },
   },
-  
+
   typography: {
     fontFamily: typography.fontFamily.primary,
     fontSize: 14,
@@ -272,13 +272,13 @@ export const darkTheme = createTheme({
       lineHeight: typography.lineHeight.normal,
     },
   },
-  
+
   spacing: spacing.unit,
-  
+
   shape: {
     borderRadius: 8,
   },
-  
+
   shadows: [
     'none',
     shadows.sm,
@@ -306,7 +306,7 @@ export const darkTheme = createTheme({
     shadows.xl,
     shadows.xl,
   ],
-  
+
   components: {
     MuiCssBaseline: {
       styleOverrides: {
@@ -330,7 +330,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiPaper: {
       styleOverrides: {
         root: {
@@ -344,7 +344,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiCard: {
       styleOverrides: {
         root: {
@@ -354,7 +354,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiCardContent: {
       styleOverrides: {
         root: {
@@ -365,7 +365,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiButton: {
       styleOverrides: {
         root: {
@@ -390,7 +390,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiTextField: {
       styleOverrides: {
         root: {
@@ -404,14 +404,14 @@ export const darkTheme = createTheme({
               borderColor: colors.border.medium,
             },
             '&.Mui-focused fieldset': {
-              borderColor: colors.blue.primary,
+              borderColor: colors.teal.primary,
               borderWidth: '1.5px',
             },
           },
         },
       },
     },
-    
+
     MuiTable: {
       styleOverrides: {
         root: {
@@ -420,7 +420,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiTableHead: {
       styleOverrides: {
         root: {
@@ -437,7 +437,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiTableBody: {
       styleOverrides: {
         root: {
@@ -457,7 +457,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiChip: {
       styleOverrides: {
         root: {
@@ -467,7 +467,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiAppBar: {
       styleOverrides: {
         root: {
@@ -477,7 +477,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiDrawer: {
       styleOverrides: {
         paper: {
@@ -486,7 +486,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiDialog: {
       styleOverrides: {
         paper: {
@@ -495,7 +495,7 @@ export const darkTheme = createTheme({
         },
       },
     },
-    
+
     MuiTooltip: {
       styleOverrides: {
         tooltip: {
@@ -523,9 +523,9 @@ export const lightTheme = createTheme({
   palette: {
     mode: 'light',
     primary: {
-      main: colors.blue.primary,
-      light: colors.blue.light,
-      dark: colors.blue.dark,
+      main: colors.teal.primary,
+      light: colors.teal.light,
+      dark: colors.teal.dark,
       contrastText: '#ffffff',
     },
     secondary: {
@@ -545,9 +545,9 @@ export const lightTheme = createTheme({
       dark: '#b45309',
     },
     info: {
-      main: colors.status.info,
-      light: '#06b6d4',
-      dark: '#0e7490',
+      main: colors.teal.primary,
+      light: colors.teal.light,
+      dark: colors.teal.dark,
     },
     success: {
       main: colors.status.success,
@@ -555,8 +555,8 @@ export const lightTheme = createTheme({
       dark: '#047857',
     },
     background: {
-      default: '#fafafa',
-      paper: '#ffffff',
+      default: '#f0f4f8',  // Pearl/off-white for body background
+      paper: '#ffffff',     // Pure white for content cards
       elevated: '#f5f5f5',
       navbar: '#ffffff',
     },
@@ -575,7 +575,7 @@ export const lightTheme = createTheme({
       disabledBackground: '#f5f5f5',
     },
   },
-  
+
   typography: darkTheme.typography,
   spacing: spacing.unit,
   shape: darkTheme.shape,
