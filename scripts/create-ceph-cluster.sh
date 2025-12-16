@@ -14,35 +14,47 @@ readonly ADMIN_USER="root"
 readonly HUB_INVENTORY_FILE="/root/.ceph-hub-inventory"
 readonly ADD_HOST_SCRIPT="/usr/local/bin/add-ceph-host.sh"
 readonly SETUP_HOST_SCRIPT="/usr/local/bin/setup-ceph-host.sh"
-readonly DEFAULT_CEPH_VERSION="19.2.3"  # Squid (stable)
+readonly CEPH_HUB_IMAGE="mayur4517/ceph-hub"  # Docker image for Ceph cluster
 
 # --- Helper Functions ---
 log_step() { echo "--- [$1] $2 ---"; }
 log_info() { echo "$1"; }
 log_error() { echo "Error: $1" >&2; exit 1; }
 
-# Install specific cephadm version on a host
-install_cephadm_version() {
+# Ensure cephadm is installed (using system package)
+ensure_cephadm_installed() {
     local host=$1
-    local version=$2
     
-    log_info "Installing cephadm version $version on $host..."
-    
-    local download_url="https://download.ceph.com/rpm-${version}/el9/noarch/cephadm"
+    log_info "Ensuring cephadm is available on $host..."
     
     ssh "$ADMIN_USER@$host" bash <<EOF
 set -e
-cd /tmp
-curl --silent --remote-name --location "$download_url" || {
-    echo "Failed to download cephadm version $version" >&2
-    exit 1
-}
-chmod +x cephadm
-mv cephadm /usr/local/bin/cephadm
-echo "Cephadm installed successfully"
+if ! command -v cephadm &> /dev/null; then
+    echo "Installing cephadm..."
+    dnf install -y cephadm || yum install -y cephadm
+else
+    echo "Cephadm already installed"
+fi
 EOF
     
-    log_info "Cephadm version $version installed successfully on $host"
+    log_info "Cephadm is ready on $host"
+}
+
+# Pull Docker image on host
+pull_ceph_image() {
+    local host=$1
+    local image=$2
+    
+    log_info "Pulling Docker image $image on $host..."
+    
+    ssh "$ADMIN_USER@$host" bash <<EOF
+set -e
+echo "Pulling image: $image"
+docker pull "$image" || podman pull "$image"
+echo "Image pulled successfully"
+EOF
+    
+    log_info "Docker image $image pulled on $host"
 }
 
 # --- Main Function ---
@@ -50,14 +62,13 @@ main() {
     local cluster_name=$1
     shift 
     local all_hosts=("$@")
-    local ceph_version="${HUB_CEPH_VERSION:-$DEFAULT_CEPH_VERSION}"
     local bootstrap_node=${all_hosts[0]} 
 
     if [ -z "$cluster_name" ] || [ ${#all_hosts[@]} -eq 0 ]; then
       log_error "Missing arguments. Usage: $0 <cluster-name> <host1-ip> [host2-ip] ..."
     fi
 
-    log_info "Creating cluster with Ceph version: $ceph_version"
+    log_info "Creating cluster with Docker image: $CEPH_HUB_IMAGE"
 
     # --- [0/6] Ensure all hosts are setup ---
     log_step "0/6" "Checking if hosts are setup..."
@@ -70,12 +81,19 @@ main() {
         fi
     done
 
-    # --- [1/6] Install cephadm with specified version ---
-    log_step "1/6" "Installing cephadm version $ceph_version on all hosts..."
+    # --- [1/6] Install cephadm on all hosts ---
+    log_step "1/6" "Installing cephadm on all hosts..."
     for host in "${all_hosts[@]}"; do
-        install_cephadm_version "$host" "$ceph_version"
+        ensure_cephadm_installed "$host"
     done
     log_info "Cephadm installed on all hosts."
+
+    # --- [1.5/6] Pull Docker image on all hosts ---
+    log_step "1.5/6" "Pulling Docker image $CEPH_HUB_IMAGE on all hosts..."
+    for host in "${all_hosts[@]}"; do
+        pull_ceph_image "$host" "$CEPH_HUB_IMAGE"
+    done
+    log_info "Docker image pulled on all hosts."
 
     # --- [2/6] Prepare bootstrap node ---
     log_step "2/6" "Preparing bootstrap node: $bootstrap_node"
@@ -96,12 +114,8 @@ main() {
     log_info "New FSID: $fsid"
 
     # --- [4/6] Build Bootstrap Command ---
-    local bootstrap_cmd="cephadm bootstrap --mon-ip $bootstrap_node --fsid $fsid --allow-fqdn-hostname --allow-overwrite"
+    local bootstrap_cmd="cephadm bootstrap --mon-ip $bootstrap_node --fsid $fsid --allow-fqdn-hostname --allow-overwrite --image $CEPH_HUB_IMAGE"
     
-    if [ -n "$HUB_CEPH_IMAGE" ]; then
-        log_info "Using custom image: $HUB_CEPH_IMAGE"
-        bootstrap_cmd="$bootstrap_cmd --image \"$HUB_CEPH_IMAGE\""
-    fi
     if [ -n "$HUB_DASHBOARD_USER" ]; then
         log_info "Setting initial dashboard user."
         bootstrap_cmd="$bootstrap_cmd --initial-dashboard-user \"$HUB_DASHBOARD_USER\""

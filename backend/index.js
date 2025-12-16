@@ -175,7 +175,7 @@ app.get('/api/overview-all', async (req, res) => {
 
 // 3. Create Cluster (Wraps script for now, as bootstrapping is complex)
 app.post('/api/clusters', async (req, res) => {
-    const { name, hosts, version, image, dashboardUser, dashboardPass, password } = req.body;
+    const { name, hosts, dashboardUser, dashboardPass, password } = req.body;
 
     if (!name || !hosts || hosts.length === 0) {
         return res.status(400).json({ error: 'Missing name or hosts' });
@@ -186,8 +186,6 @@ app.post('/api/clusters', async (req, res) => {
 
     // Add env vars for options
     const env = { ...process.env };
-    if (version) env.HUB_CEPH_VERSION = version;
-    if (image) env.HUB_CEPH_IMAGE = image;
     if (dashboardUser) env.HUB_DASHBOARD_USER = dashboardUser;
     if (dashboardPass) env.HUB_DASHBOARD_PASS = dashboardPass;
     if (password) env.HUB_PASSWORD = password;

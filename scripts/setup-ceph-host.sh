@@ -12,7 +12,7 @@ set -e
 readonly ADMIN_USER="root"
 readonly SSH_KEY_FILE="/root/.ssh/id_rsa"
 readonly SSH_PUB_KEY_PATH="/root/.ssh/id_rsa.pub"
-readonly PACKAGES="podman lvm2 cephadm curl cockpit"
+readonly PACKAGES="podman lvm2 lvm2-devel cephadm curl cockpit chrony"
 
 # --- Main Function ---
 main() {
@@ -93,6 +93,16 @@ main() {
     echo "--- [4/5] Installing prerequisites on $new_host ($PACKAGES) ---"
     # We can now SSH without a password to run this
     ssh "$ADMIN_USER@$new_host" "apt update && apt install -y $PACKAGES"
+    
+    # Verify LVM tools are installed
+    echo "Verifying LVM tools installation..."
+    if ssh "$ADMIN_USER@$new_host" "command -v lvcreate && command -v vgcreate && command -v pvcreate" &>/dev/null; then
+        echo "✓ LVM tools verified successfully"
+    else
+        echo "⚠ Warning: Some LVM tools may be missing. Attempting to install lvm2 package..."
+        ssh "$ADMIN_USER@$new_host" "apt install -y lvm2 || dnf install -y lvm2 || yum install -y lvm2"
+    fi
+    
     echo "Prerequisites installed."
 
     echo "--- [5/5] Final SSH check ---"

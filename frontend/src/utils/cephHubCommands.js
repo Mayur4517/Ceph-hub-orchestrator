@@ -155,16 +155,16 @@ export async function executeCephHubCommand(command, args = [], options = {}, on
 /**
  * Create a new Ceph cluster
  * Directly calls: /usr/local/bin/create-ceph-cluster.sh <cluster-name> <host1-ip> <host2-ip> ...
- * Environment variables: HUB_PASSWORD, HUB_DASHBOARD_USER, HUB_DASHBOARD_PASS, HUB_CEPH_VERSION
+ * Environment variables: HUB_PASSWORD, HUB_DASHBOARD_USER, HUB_DASHBOARD_PASS
+ * Note: Uses hardcoded Docker image mayur4517/ceph-hub (no version selection)
  */
 export async function createCluster(params, onOutput, onComplete) {
-  const { name, hosts, version, dashboardUser, dashboardPass, password } = params;
+  const { name, hosts, dashboardUser, dashboardPass, password } = params;
   
   const command = '/usr/local/bin/create-ceph-cluster.sh';
   const args = [name, ...hosts];
   const env = {};
   
-  if (version) env.HUB_CEPH_VERSION = version;
   if (dashboardUser) env.HUB_DASHBOARD_USER = dashboardUser;
   if (dashboardPass) env.HUB_DASHBOARD_PASS = dashboardPass;
   if (password) env.HUB_PASSWORD = password;

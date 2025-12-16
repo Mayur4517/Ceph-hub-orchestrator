@@ -1,0 +1,18 @@
+[
+  {
+    "username": "admin",
+    "passwordHash": "$2b$10$ZPiQAj77xvjO2QB1t/P9aOzjsxjqy//EGI6n8zEER7neD65ehFu8O"
+  },
+  {
+    "username": "testuser",
+    "passwordHash": "$2b$10$2J.WJLLKuD7cPk0XifQ5UumRpZz/nRJnwKwjVCTVnov8/./s6Mg56"
+  },
+  {
+    "username": "demo",
+    "passwordHash": "$2b$10$H5gqm2Vrl8GWQOR95DwSC.NoVEgJk7jm813b3PRsWKdq0F0.qC/pC"
+  },
+  {
+    "username": "test",
+    "passwordHash": "$2b$10$HdKF8ONq6ctxsXa7GVzYCOJcc//pK/ZByXpoLWnAzs.TJOJUxfW0m"
+  }
+]

@@ -28,7 +28,6 @@ const Provision = () => {
   // States
   const [availableLabels] = useState(['_admin', 'grafana', 'iscsi', 'mds', 'mgr', 'mon', 'nfs', 'osd', 'rbd', 'rgw']);
   const [clusterName, setClusterName] = useState('');
-  const [cephVersion, setCephVersion] = useState('19.2.3');
   const [dashUser, setDashUser] = useState('admin');
   const [dashPass, setDashPass] = useState('');
   const [hosts, setHosts] = useState([{ ip: '', password: '', labels: [] }]);
@@ -120,7 +119,6 @@ const Provision = () => {
         {
           name: clusterName,
           hosts: hostIps,
-          version: cephVersion,
           dashboardUser: dashUser,
           dashboardPass: dashPass,
           password: samePassword ? commonPassword : hosts[0].password
@@ -349,8 +347,8 @@ const Provision = () => {
               <Typography variant="body1">{clusterName || '-'}</Typography>
             </Box>
             <Box>
-              <Typography variant="caption" color="textSecondary">VERSION</Typography>
-              <Typography variant="body1">{cephVersion}</Typography>
+              <Typography variant="caption" color="textSecondary">DOCKER IMAGE</Typography>
+              <Typography variant="body1">mayur4517/ceph-hub</Typography>
             </Box>
             <Box>
               <Typography variant="caption" color="textSecondary">HOSTS</Typography>
@@ -397,25 +395,13 @@ const Provision = () => {
                 <Grid container spacing={2}>
                   <Grid item xs={12} sm={6}>
                     <TextField
-                      label="Ceph Version"
-                      value={cephVersion}
-                      onChange={(e) => setCephVersion(e.target.value)}
-                      select
-                      fullWidth
-                    >
-                      <MenuItem value="19.2.3">Squid 19.2.3</MenuItem>
-                      <MenuItem value="18.2.7">Reef 18.2.7</MenuItem>
-                    </TextField>
-                  </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
                       label="Dashboard User"
                       value={dashUser}
                       onChange={(e) => setDashUser(e.target.value)}
                       fullWidth
                     />
                   </Grid>
-                  <Grid item xs={12}>
+                  <Grid item xs={12} sm={6}>
                     <TextField
                       label="Dashboard Password"
                       type="password"
