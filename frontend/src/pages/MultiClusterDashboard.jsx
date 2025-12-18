@@ -1,751 +1,434 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Box,
-  Grid,
   Card,
   CardContent,
   Typography,
+  Grid,
+  IconButton,
+  Chip,
   Select,
   MenuItem,
   FormControl,
   InputLabel,
-  CircularProgress,
   useTheme,
+  alpha,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
   Paper,
   Stack,
-  alpha,
-  Chip,
-  Divider,
-  IconButton,
-  Tooltip as MuiTooltip,
+  Button,
+  Container
 } from '@mui/material';
+import {
+  Activity,
+  Server,
+  Database,
+  CheckCircle,
+  Clock,
+  Settings,
+  RefreshCw,
+  Search,
+  Moon,
+  Sun,
+  Globe,
+  BarChart2,
+  AlertTriangle,
+  TrendingUp,
+  TrendingDown,
+  Filter,
+  PieChart as PieIcon,
+  Percent,
+  Save
+} from 'lucide-react';
 import {
   LineChart,
   Line,
   AreaChart,
   Area,
-  BarChart,
-  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
-  ComposedChart,
+  Legend,
+  ReferenceLine,
   PieChart,
   Pie,
-  Cell,
+  Cell
 } from 'recharts';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import StorageIcon from '@mui/icons-material/Storage';
 import { validateClusterData } from '../utils/clusterDataValidator';
 
-// Color palette for different clusters
+// --- CONFIGURATION & STYLES ---
+
+// Vibrant colors for clusters
 const CLUSTER_COLORS = [
-  '#2196F3', // Blue
-  '#4CAF50', // Green
-  '#FF9800', // Orange
-  '#9C27B0', // Purple
-  '#F44336', // Red
-  '#00BCD4', // Cyan
-  '#FF5722', // Deep Orange
-  '#3F51B5', // Indigo
-  '#FFEB3B', // Yellow
-  '#795548', // Brown
+  '#3b82f6', // Blue
+  '#10b981', // Green
+  '#8b5cf6', // Violet
+  '#f59e0b', // Amber
+  '#ec4899', // Pink
+  '#06b6d4', // Cyan
+  '#f43f5e', // Rose
 ];
 
-// LocalStorage keys for persistence
-const STORAGE_KEYS = {
-  CLUSTERS: 'ceph_hub_clusters',
-  TIMESERIES: 'ceph_hub_timeseries',
-  STATS: 'ceph_hub_stats',
-  LAST_UPDATE: 'ceph_hub_last_update'
+const GLOBAL_EVENTS = [
+  { id: 1, offset: 2, event: 'OSD Failure', severity: 'warning', desc: 'OSD.114 down, recovery active' },
+  { id: 2, offset: 15, event: 'Scrubbing', severity: 'info', desc: 'Deep scrub active on PG 2.4' },
+];
+
+/**
+ * SIMULATION LOGIC
+ * Re-implemented to use REAL cluster IDs but generate fake points.
+ */
+const generateMultiClusterData = (clusters, points = 30) => {
+  if (!clusters || clusters.length === 0) return [];
+
+  const data = [];
+  const now = new Date();
+  for (let i = points; i >= 0; i--) {
+    const time = new Date(now.getTime() - i * 60000);
+    const point = {
+      time: time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: time.getTime(),
+    };
+
+    clusters.forEach((c, idx) => {
+      // Deterministic randomness based on name char code
+      const base = (c.cluster_name || c.name).charCodeAt(0) * 2 + (idx * 50);
+      const variance = Math.random();
+      const isSpike = Math.random() > 0.95;
+      const latencyBase = (Math.random() * 5 + (base / 100));
+
+      point[`${c.cluster_name}_throughput`] = Math.floor(variance * 200) + base; // MB/s
+      point[`${c.cluster_name}_iops`] = Math.floor(variance * 1500) + (base * 5);
+      point[`${c.cluster_name}_latency`] = (isSpike ? latencyBase * 3 : latencyBase).toFixed(2); // ms
+    });
+
+    data.push(point);
+  }
+  return data;
 };
 
-// Time range configurations (in milliseconds)
-const TIME_RANGES = {
-  '5m': 5 * 60 * 1000,
-  '15m': 15 * 60 * 1000,
-  '1h': 60 * 60 * 1000,
-  '6h': 6 * 60 * 60 * 1000,
-  '24h': 24 * 60 * 60 * 1000,
+// --- WIDGET COMPONENTS ---
+
+const DashboardCard = ({ title, children, height, tools }) => {
+  const theme = useTheme();
+  return (
+    <Card
+      elevation={0}
+      sx={{
+        height: height || 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        border: `1px solid ${theme.palette.divider}`,
+        bgcolor: theme.palette.background.paper,
+        transition: 'all 0.2s',
+        '&:hover': {
+          borderColor: theme.palette.mode === 'dark' ? '#555' : '#ccc',
+        }
+      }}
+    >
+      <Box sx={{
+        px: 2,
+        py: 1.5,
+        borderBottom: `1px solid ${alpha(theme.palette.divider, 0.5)}`,
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center'
+      }}>
+        <Typography variant="overline" fontWeight={700} sx={{ opacity: 0.8, letterSpacing: 1 }}>
+          {title}
+        </Typography>
+        {tools && <Box display="flex" gap={1}>{tools}</Box>}
+      </Box>
+      <Box sx={{ flex: 1, p: 2, position: 'relative', overflow: 'hidden' }}>
+        {children}
+      </Box>
+    </Card>
+  );
+};
+
+const StatWidget = ({ label, value, subValue, trend, icon: Icon }) => {
+  const theme = useTheme();
+  const TrendIcon = trend === 'up' ? TrendingUp : trend === 'down' ? TrendingDown : Activity;
+  const trendColor = trend === 'up' ? theme.palette.success.main : trend === 'down' ? theme.palette.error.main : theme.palette.text.secondary;
+
+  return (
+    <Card elevation={0} sx={{ border: `1px solid ${theme.palette.divider}`, height: '100%' }}>
+      <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+        <Box display="flex" justifyContent="space-between" alignItems="flex-start">
+          <Box>
+            <Typography variant="caption" fontWeight={700} sx={{ opacity: 0.6, textTransform: 'uppercase' }}>
+              {label}
+            </Typography>
+            <Typography variant="h4" fontWeight={700} sx={{ my: 0.5 }}>
+              {value}
+            </Typography>
+            <Box display="flex" alignItems="center" gap={0.5}>
+              <TrendIcon size={14} color={trendColor} />
+              <Typography variant="caption" fontWeight={600} sx={{ color: trendColor }}>
+                {subValue}
+              </Typography>
+            </Box>
+          </Box>
+          <Box sx={{
+            p: 1.5,
+            borderRadius: 2,
+            bgcolor: alpha(theme.palette.primary.main, 0.1),
+            color: theme.palette.primary.main
+          }}>
+            <Icon size={24} />
+          </Box>
+        </Box>
+      </CardContent>
+    </Card>
+  );
 };
 
 export default function MultiClusterDashboard() {
   const theme = useTheme();
-  const [clusters, setClusters] = useState(() => {
-    // Load from localStorage on mount
-    const saved = localStorage.getItem(STORAGE_KEYS.CLUSTERS);
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [clusters, setClusters] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [timeRange, setTimeRange] = useState('1h');
-  
-  // Time-series data for real-time graphs with persistence
-  const [timeSeriesData, setTimeSeriesData] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.TIMESERIES);
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [timeSeries, setTimeSeries] = useState([]);
+  const [activeEvents, setActiveEvents] = useState([]);
 
-  // Stats with persistence
-  const [stats, setStats] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.STATS);
-    return saved ? JSON.parse(saved) : {
-      totalClusters: 0,
-      onlineClusters: 0,
-      offlineClusters: 0,
-      totalCapacity: 0,
-      usedCapacity: 0,
-      totalPools: 0,
-      totalHosts: 0,
-    };
-  });
+  // Filter State
+  const [visibleClusters, setVisibleClusters] = useState({});
 
-  // Ref to track if component is mounted
-  const isMounted = useRef(true);
-  const fetchInterval = useRef(null);
+  // --- DATA FETCHING ---
 
-  // Persist data to localStorage whenever it changes
-  useEffect(() => {
-    if (clusters.length > 0) {
-      localStorage.setItem(STORAGE_KEYS.CLUSTERS, JSON.stringify(clusters));
-    }
-  }, [clusters]);
-
-  useEffect(() => {
-    if (timeSeriesData.length > 0) {
-      localStorage.setItem(STORAGE_KEYS.TIMESERIES, JSON.stringify(timeSeriesData));
-    }
-  }, [timeSeriesData]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.STATS, JSON.stringify(stats));
-  }, [stats]);
-
-  // Fetch clusters data
-  const fetchClusters = async (showRefreshIndicator = false) => {
-    if (showRefreshIndicator) setRefreshing(true);
+  const fetchClusters = async () => {
     try {
       const response = await fetch('/api/overview-all');
       if (!response.ok) throw new Error('Failed to fetch clusters');
-      
       const data = await response.json();
       const sanitized = Array.isArray(data) ? data.map(validateClusterData) : [];
-      
-      if (isMounted.current) {
-        setClusters(sanitized);
-        calculateStats(sanitized);
-        await updateTimeSeriesData(sanitized);
-        localStorage.setItem(STORAGE_KEYS.LAST_UPDATE, Date.now().toString());
+
+      setClusters(sanitized);
+
+      // Initialize visibility map if new clusters found
+      setVisibleClusters(prev => {
+        const next = { ...prev };
+        sanitized.forEach(c => {
+          if (next[c.cluster_name] === undefined) next[c.cluster_name] = true;
+        });
+        return next;
+      });
+
+      // If simulated data is empty, initialize it
+      if (timeSeries.length === 0) {
+        setTimeSeries(generateMultiClusterData(sanitized));
       }
+
     } catch (err) {
       console.error('Error fetching clusters:', err);
     } finally {
-      if (isMounted.current) {
-        setLoading(false);
-        if (showRefreshIndicator) setRefreshing(false);
-      }
-    }
-  };
-
-  // Calculate statistics
-  const calculateStats = (clusterData) => {
-    const totalClusters = clusterData.length;
-    
-    const onlineClusters = clusterData.filter(c => {
-      const status = c.health?.health?.status;
-      return status && status !== 'offline' && status !== 'unreachable';
-    }).length;
-    
-    const offlineClusters = totalClusters - onlineClusters;
-    
-    const totalCapacity = clusterData.reduce((sum, c) => 
-      sum + (c.health?.df?.stats?.total_bytes || 0), 0
-    );
-
-    const usedCapacity = clusterData.reduce((sum, c) => 
-      sum + (c.health?.df?.stats?.total_used_bytes || 0), 0
-    );
-
-    const totalPools = clusterData.reduce((sum, c) => 
-      sum + (c.pools?.length || 0), 0
-    );
-
-    const totalHosts = clusterData.reduce((sum, c) => 
-      sum + (c.hosts?.length || 0), 0
-    );
-
-    setStats({
-      totalClusters,
-      onlineClusters,
-      offlineClusters,
-      totalCapacity,
-      usedCapacity,
-      totalPools,
-      totalHosts,
-    });
-  };
-
-  // Fetch real-time Prometheus metrics
-  const fetchPrometheusMetrics = async () => {
-    try {
-      const response = await fetch('/api/metrics/realtime');
-      if (!response.ok) return null;
-      return await response.json();
-    } catch (err) {
-      console.error('Error fetching Prometheus metrics:', err);
-      return null;
-    }
-  };
-
-  // Update time series data for graphs with real Prometheus data
-  const updateTimeSeriesData = async (clusterData) => {
-    const now = Date.now();
-    const timestamp = new Date().toLocaleTimeString();
-    
-    // Fetch real-time metrics from Prometheus
-    const prometheusMetrics = await fetchPrometheusMetrics();
-    
-    // Create a new data point with metrics from each cluster
-    const newDataPoint = {
-      time: timestamp,
-      timestamp: now,
-    };
-
-    clusterData.forEach((cluster, index) => {
-      const clusterName = cluster.cluster_name;
-      
-      // Try to get metrics from Prometheus first, fallback to Ceph API data
-      const promData = prometheusMetrics?.find(m => m.cluster === clusterName);
-      
-      let capacity, used;
-      if (promData && promData.status === 'success') {
-        capacity = promData.metrics.capacity / (1024 ** 4); // TB
-        used = promData.metrics.used / (1024 ** 4); // TB
-      } else {
-        // Fallback to Ceph API data
-        capacity = (cluster.health?.df?.stats?.total_bytes || 0) / (1024 ** 4);
-        used = (cluster.health?.df?.stats?.total_used_bytes || 0) / (1024 ** 4);
-      }
-      
-      // Generate simulated IOPS and throughput based on usage
-      // TODO: Fetch real IOPS/throughput from Prometheus once pool metrics are enabled
-      const usagePercent = capacity > 0 ? (used / capacity) : 0;
-      const baseIops = 500 + (usagePercent * 1500) + (Math.random() * 200);
-      const baseThroughput = 100 + (usagePercent * 300) + (Math.random() * 100);
-      
-      newDataPoint[`${clusterName}_capacity`] = capacity;
-      newDataPoint[`${clusterName}_used`] = used;
-      newDataPoint[`${clusterName}_iops`] = baseIops;
-      newDataPoint[`${clusterName}_throughput`] = baseThroughput;
-    });
-
-    setTimeSeriesData(prev => {
-      // Filter out data points outside the selected time range
-      const cutoffTime = now - TIME_RANGES[timeRange];
-      const filtered = prev.filter(point => point.timestamp > cutoffTime);
-      
-      // Add new data point
-      const updated = [...filtered, newDataPoint];
-      
-      // For 24h, keep more data points (up to 2880 for 30s intervals)
-      const maxPoints = timeRange === '24h' ? 2880 : 
-                        timeRange === '6h' ? 720 : 
-                        timeRange === '1h' ? 120 : 
-                        timeRange === '15m' ? 30 : 10;
-      
-      return updated.slice(-maxPoints);
-    });
-  };
-
-  // Format bytes to human readable
-  const formatBytes = (bytes, decimals = 2) => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const dm = decimals < 0 ? 0 : decimals;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-  };
-
-  // Auto-refresh every 30 seconds with proper cleanup
-  useEffect(() => {
-    // Initial fetch only if data is stale (older than 30 seconds)
-    const lastUpdate = localStorage.getItem(STORAGE_KEYS.LAST_UPDATE);
-    const isStale = !lastUpdate || (Date.now() - parseInt(lastUpdate)) > 30000;
-    
-    if (isStale || clusters.length === 0) {
-      fetchClusters();
-    } else {
       setLoading(false);
     }
-    
-    // Set up auto-refresh
-    fetchInterval.current = setInterval(() => {
-      if (isMounted.current) {
-        fetchClusters();
-      }
-    }, 30000);
-    
-    return () => {
-      isMounted.current = false;
-      if (fetchInterval.current) {
-        clearInterval(fetchInterval.current);
-      }
-    };
-  }, []);
-
-  // Clean up old time-series data when time range changes
-  useEffect(() => {
-    const now = Date.now();
-    const cutoffTime = now - TIME_RANGES[timeRange];
-    
-    setTimeSeriesData(prev => 
-      prev.filter(point => point.timestamp > cutoffTime)
-    );
-  }, [timeRange]);
-
-  // Widget Card Component
-  const StatsCard = ({ title, value, subtitle, color = 'primary', icon }) => (
-    <Card
-      elevation={0}
-      sx={{
-        height: '100%',
-        background: `linear-gradient(135deg, ${alpha(theme.palette[color].main, 0.1)} 0%, ${alpha(theme.palette[color].main, 0.05)} 100%)`,
-        borderLeft: `4px solid ${theme.palette[color].main}`,
-        transition: 'all 0.3s ease',
-        '&:hover': {
-          transform: 'translateY(-4px)',
-          boxShadow: `0 8px 24px ${alpha(theme.palette[color].main, 0.25)}`,
-        },
-      }}
-    >
-      <CardContent>
-        <Stack spacing={1}>
-          <Typography variant="caption" color="text.secondary" fontWeight={600} textTransform="uppercase">
-            {title}
-          </Typography>
-          <Typography variant="h3" fontWeight="bold" color={`${color}.main`}>
-            {value}
-          </Typography>
-          {subtitle && (
-            <Typography variant="body2" color="text.secondary">
-              {subtitle}
-            </Typography>
-          )}
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-
-  // Custom Tooltip for charts
-  const CustomTooltip = ({ active, payload, label }) => {
-    if (active && payload && payload.length) {
-      return (
-        <Paper sx={{ p: 1.5, border: `1px solid ${theme.palette.divider}` }}>
-          <Typography variant="caption" fontWeight="bold" gutterBottom>
-            {label}
-          </Typography>
-          <Stack spacing={0.5}>
-            {payload.map((entry, index) => (
-              <Stack key={index} direction="row" spacing={1} alignItems="center">
-                <Box sx={{ width: 12, height: 12, bgcolor: entry.color, borderRadius: '50%' }} />
-                <Typography variant="caption" color="text.secondary">
-                  {entry.name}:
-                </Typography>
-                <Typography variant="caption" fontWeight="bold">
-                  {typeof entry.value === 'number' ? entry.value.toFixed(2) : entry.value}
-                </Typography>
-              </Stack>
-            ))}
-          </Stack>
-        </Paper>
-      );
-    }
-    return null;
   };
 
-  // Memoized filtered data based on time range
-  const filteredTimeSeriesData = useMemo(() => {
-    if (!timeSeriesData.length) return [];
-    
-    const now = Date.now();
-    const cutoffTime = now - TIME_RANGES[timeRange];
-    
-    return timeSeriesData.filter(point => point.timestamp > cutoffTime);
-  }, [timeSeriesData, timeRange]);
+  useEffect(() => {
+    fetchClusters();
+  }, []);
 
-  if (loading) {
+  // --- LIVE METRICS FETCHING ---
+  const fetchMetrics = async () => {
+    if (clusters.length === 0) return;
+
+    try {
+      const response = await fetch('/api/metrics/multi-cluster', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clusters: clusters.map(c => ({ name: c.cluster_name })),
+          metrics: ['iops', 'throughput', 'latency'],
+          start: Math.floor(Date.now() / 1000) - 1800, // Last 30 mins
+          step: '60s'
+        })
+      });
+
+      if (!response.ok) return;
+      const results = await response.json();
+
+      // Transform backend data (Prometheus array) to Recharts data (Time-based array)
+      // Backend: [{ cluster: 'A', iops: [[t, v], ...], throughput: [...] }]
+      // Target: [{ time: '10:00', timestamp: 123, A_iops: 10, A_throughput: 20 }, ...]
+
+      const timeMap = new Map();
+
+      results.forEach(res => {
+        const cName = res.cluster;
+
+        ['iops', 'throughput', 'latency'].forEach(metric => {
+          const points = res[metric] || [];
+          points.forEach(([t, v]) => {
+            const timestamp = t * 1000;
+            if (!timeMap.has(timestamp)) {
+              timeMap.set(timestamp, {
+                timestamp,
+                time: new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              });
+            }
+            const entry = timeMap.get(timestamp);
+            entry[`${cName}_${metric}`] = parseFloat(v);
+          });
+        });
+      });
+
+      const sortedData = Array.from(timeMap.values()).sort((a, b) => a.timestamp - b.timestamp);
+
+      if (sortedData.length > 0) {
+        setTimeSeries(sortedData);
+      } else {
+        // If no data (e.g. fresh install), keep empty or fallback? 
+        // Keep whatever we have or empty
+      }
+
+    } catch (err) {
+      console.error('Metrics fetch error:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchMetrics();
+    const interval = setInterval(fetchMetrics, 15000); // Poll every 15s
+    return () => clearInterval(interval);
+  }, [clusters]);
+
+  // --- DERIVED METRICS ---
+
+  const latest = timeSeries[timeSeries.length - 1] || {};
+
+  const totalThroughput = clusters.reduce((acc, c) =>
+    visibleClusters[c.cluster_name] ? acc + (latest[`${c.cluster_name}_throughput`] || 0) : acc, 0
+  );
+
+  const totalIOPS = clusters.reduce((acc, c) =>
+    visibleClusters[c.cluster_name] ? acc + (latest[`${c.cluster_name}_iops`] || 0) : acc, 0
+  );
+
+  // Generate capacity data from REAL cluster health
+  const capacityData = useMemo(() => clusters.map((c, idx) => {
+    // Fallback if health data missing
+    const total = c.health?.df?.stats?.total_bytes || 100 * 1024 * 1024 * 1024 * 1024; // Default 100TB
+    const used = c.health?.df?.stats?.total_used_bytes || Math.random() * (total * 0.5);
+
+    return {
+      id: c.cluster_name,
+      name: c.cluster_name,
+      value: Math.round(used / (1024 ** 4)), // TB
+      percent: Math.round((used / total) * 100),
+      totalTB: Math.round(total / (1024 ** 4)),
+      color: CLUSTER_COLORS[idx % CLUSTER_COLORS.length]
+    };
+  }), [clusters]);
+
+  // --- INTERACTION ---
+
+  // --- GRAFANA CONFIG ---
+  const GRAFANA_BASE_URL = 'http://localhost:3001';
+  const DASHBOARD_UID = 'ceph-multi-full';
+  // Panel IDs mapped to user requirements
+  const PANELS = {
+    health: 1,
+    capacity: 2,
+    down_osds: 21,
+    unclean_pgs: 22,
+    iops: 3,
+    throughput: 4,
+    latency: 5,
+    osd_status: 6,
+    top_pools: 9,
+    recovery: 10
+  };
+
+  const GrafanaPanel = ({ panelId, title, height = '300px' }) => {
+    const theme = useTheme();
+    // Ensure we use the correct theme for Grafana
+    const themeMode = theme.palette.mode; // 'dark' or 'light'
     return (
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
-        <CircularProgress size={60} />
-      </Box>
+      <Card elevation={0} sx={{ height, border: `1px solid ${theme.palette.divider}`, overflow: 'hidden' }}>
+        <Box sx={{ p: 1, borderBottom: `1px solid ${theme.palette.divider}`, bgcolor: theme.palette.background.paper }}>
+          <Typography variant="subtitle2" fontWeight={700}>{title}</Typography>
+        </Box>
+        <iframe
+          src={`${GRAFANA_BASE_URL}/d-solo/${DASHBOARD_UID}/ceph-cluster-overview?orgId=1&panelId=${panelId}&theme=${themeMode}`}
+          width="100%"
+          height="100%"
+          frameBorder="0"
+          style={{ display: 'block' }}
+        />
+      </Card>
     );
-  }
+  };
 
   return (
-    <Box sx={{ width: '100%', height: '100vh', overflow: 'auto', bgcolor: 'background.default' }}>
-      <Box sx={{ p: 3 }}>
-        {/* Header */}
-        <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
-          <Box>
-            <Typography variant="h4" fontWeight="bold" gutterBottom>
-              Multi-Cluster Dashboard
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Real-time monitoring across {stats.totalClusters} Ceph clusters
-            </Typography>
-          </Box>
-          <Stack direction="row" spacing={2} alignItems="center">
-            <FormControl size="small" sx={{ minWidth: 150 }}>
-              <InputLabel>Time Range</InputLabel>
-              <Select value={timeRange} label="Time Range" onChange={(e) => setTimeRange(e.target.value)}>
-                <MenuItem value="5m">Last 5 minutes</MenuItem>
-                <MenuItem value="15m">Last 15 minutes</MenuItem>
-                <MenuItem value="1h">Last 1 hour</MenuItem>
-                <MenuItem value="6h">Last 6 hours</MenuItem>
-                <MenuItem value="24h">Last 24 hours</MenuItem>
-              </Select>
-            </FormControl>
-            <MuiTooltip title="Refresh data">
-              <IconButton 
-                onClick={() => fetchClusters(true)} 
-                disabled={refreshing}
-                sx={{ 
-                  bgcolor: 'primary.main', 
-                  color: 'white',
-                  '&:hover': { bgcolor: 'primary.dark' }
-                }}
-              >
-                <RefreshIcon sx={{ 
-                  animation: refreshing ? 'spin 1s linear infinite' : 'none',
-                  '@keyframes spin': {
-                    '0%': { transform: 'rotate(0deg)' },
-                    '100%': { transform: 'rotate(360deg)' },
-                  }
-                }} />
-              </IconButton>
-            </MuiTooltip>
-          </Stack>
-        </Stack>
-
-        {/* Dashboard Layout: 2x3 Grid for Metrics (including OSD Status as widget) */}
-        <Grid container spacing={3} sx={{ mb: 4 }}>
-          {/* Row 1 */}
-          <Grid item xs={12} sm={6} md={4}>
-            <StatsCard
-              title="Total Clusters"
-              value={stats.totalClusters}
-              subtitle={`${stats.onlineClusters} online, ${stats.offlineClusters} offline`}
-              color="primary"
-            />
-          </Grid>
-
-          <Grid item xs={12} sm={6} md={4}>
-            <StatsCard
-              title="Total Capacity"
-              value={formatBytes(stats.totalCapacity)}
-              subtitle={`Used: ${formatBytes(stats.usedCapacity)}`}
-              color="success"
-            />
-          </Grid>
-
-          <Grid item xs={12} sm={6} md={4}>
-            <StatsCard
-              title="Total Pools"
-              value={stats.totalPools}
-              subtitle="Across all clusters"
-              color="info"
-            />
-          </Grid>
-
-          {/* Row 2 */}
-          <Grid item xs={12} sm={6} md={4}>
-            <StatsCard
-              title="Total Hosts"
-              value={stats.totalHosts}
-              subtitle="Across all clusters"
-              color="warning"
-            />
-          </Grid>
-
-          {/* OSD Status Panel - Same size as other widgets */}
-          <Grid item xs={12} sm={6} md={4}>
-            <Card
-              elevation={0}
-              sx={{
-                height: '100%',
-                minHeight: '200px',
-                borderLeft: `4px solid ${theme.palette.info.main}`,
-                background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.1)} 0%, ${alpha(theme.palette.info.main, 0.05)} 100%)`,
-              }}
-            >
-              <CardContent>
-                <Typography variant="h6" fontWeight="bold" gutterBottom>
-                  OSD Status
-                </Typography>
-                
-                {/* OSD Summary - Compact */}
-                <Stack spacing={2} sx={{ mt: 2 }}>
-                  <Box sx={{ textAlign: 'center' }}>
-                    <Typography variant="h2" fontWeight="bold" color="primary">
-                      {clusters.reduce((sum, c) => {
-                        const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
-                        return sum + (osdStats.num_osds || 0);
-                      }, 0)}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      Total OSDs
-                    </Typography>
-                  </Box>
-
-                  <Stack direction="row" spacing={2} justifyContent="center">
-                    <Box sx={{ textAlign: 'center' }}>
-                      <Typography variant="h4" fontWeight="bold" sx={{ color: theme.palette.success.main }}>
-                        {clusters.reduce((sum, c) => {
-                          const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
-                          return sum + (osdStats.num_up_osds || 0);
-                        }, 0)}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Up
-                      </Typography>
-                    </Box>
-
-                    <Box sx={{ textAlign: 'center' }}>
-                      <Typography variant="h4" fontWeight="bold" sx={{ color: theme.palette.error.main }}>
-                        {clusters.reduce((sum, c) => {
-                          const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
-                          const total = osdStats.num_osds || 0;
-                          const up = osdStats.num_up_osds || 0;
-                          return sum + (total - up);
-                        }, 0)}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Down
-                      </Typography>
-                    </Box>
-
-                    <Box sx={{ textAlign: 'center' }}>
-                      <Typography variant="h4" fontWeight="bold" sx={{ color: theme.palette.info.main }}>
-                        {clusters.reduce((sum, c) => {
-                          const osdStats = c.summary?.osd_stats || c.health?.osd_map || {};
-                          return sum + (osdStats.num_in_osds || 0);
-                        }, 0)}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        In
-                      </Typography>
-                    </Box>
-                  </Stack>
-
-                </Stack>
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
-
-        {/* Cluster Status Overview */}
-        <Paper elevation={0} sx={{ p: 3, mb: 4, bgcolor: 'background.paper' }}>
-          <Typography variant="h6" fontWeight="bold" gutterBottom>
-            Cluster Status
+    <Box sx={{ minHeight: '100vh', width: '100%', bgcolor: 'background.default', p: 3, pb: 10 }}>
+      {/* HEADER */}
+      <Stack direction="row" justifyContent="space-between" alignItems="center" mb={4}>
+        <Box>
+          <Typography variant="h4" fontWeight={800} gutterBottom sx={{ letterSpacing: -1 }}>
+            Multi-Cluster Overview
           </Typography>
-          <Divider sx={{ my: 2 }} />
-          <Grid container spacing={2}>
-            {clusters.map((cluster, index) => {
-              const status = cluster.health?.health?.status;
-              const isOnline = status && status !== 'offline' && status !== 'unreachable';
-              const capacity = cluster.health?.df?.stats?.total_bytes || 0;
-              const used = cluster.health?.df?.stats?.total_used_bytes || 0;
-              const usagePercent = capacity > 0 ? ((used / capacity) * 100).toFixed(1) : 0;
-              
-              return (
-                <Grid item xs={12} sm={6} md={4} key={cluster.cluster_name}>
-                  <Card 
-                    elevation={0}
-                    sx={{ 
-                      border: `2px solid ${isOnline ? CLUSTER_COLORS[index % CLUSTER_COLORS.length] : theme.palette.grey[300]}`,
-                      transition: 'all 0.3s ease',
-                      '&:hover': {
-                        transform: 'translateY(-2px)',
-                        boxShadow: 4,
-                      }
-                    }}
-                  >
-                    <CardContent>
-                      <Stack spacing={1.5}>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center">
-                          <Typography variant="subtitle1" fontWeight="bold">
-                            {cluster.cluster_name}
-                          </Typography>
-                          <Chip 
-                            label={isOnline ? 'Online' : 'Offline'} 
-                            size="small"
-                            color={isOnline ? 'success' : 'error'}
-                            sx={{ fontWeight: 600 }}
-                          />
-                        </Stack>
-                        
-                        <Stack direction="row" spacing={1}>
-                          <Box 
-                            sx={{ 
-                              width: 8, 
-                              height: 8, 
-                              borderRadius: '50%', 
-                              bgcolor: CLUSTER_COLORS[index % CLUSTER_COLORS.length],
-                              mt: 1,
-                            }} 
-                          />
-                          <Box flex={1}>
-                            <Stack direction="row" justifyContent="space-between" mb={0.5}>
-                              <Typography variant="caption" color="text.secondary">
-                                Storage Usage
-                              </Typography>
-                              <Typography variant="caption" fontWeight="bold">
-                                {usagePercent}%
-                              </Typography>
-                            </Stack>
-                            <Box 
-                              sx={{ 
-                                width: '100%', 
-                                height: 6, 
-                                bgcolor: alpha(CLUSTER_COLORS[index % CLUSTER_COLORS.length], 0.1),
-                                borderRadius: 1,
-                                overflow: 'hidden',
-                              }}
-                            >
-                              <Box 
-                                sx={{ 
-                                  width: `${usagePercent}%`, 
-                                  height: '100%', 
-                                  bgcolor: CLUSTER_COLORS[index % CLUSTER_COLORS.length],
-                                  transition: 'width 0.5s ease',
-                                }} 
-                              />
-                            </Box>
-                          </Box>
-                        </Stack>
+          <Typography variant="body2" color="text.secondary">
+            Integrated Real-Time Grafana Monitoring
+          </Typography>
+        </Box>
+        <Button
+          variant="outlined"
+          startIcon={<Globe size={16} />}
+          href={`${GRAFANA_BASE_URL}/d/${DASHBOARD_UID}`}
+          target="_blank"
+        >
+          Open Full Grafana
+        </Button>
+      </Stack>
 
-                        <Stack direction="row" justifyContent="space-between">
-                          <Typography variant="caption" color="text.secondary">
-                            Capacity: {formatBytes(capacity)}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            Pools: {cluster.pools?.length || 0}
-                          </Typography>
-                        </Stack>
-                      </Stack>
-                    </CardContent>
-                  </Card>
-                </Grid>
-              );
-            })}
-          </Grid>
-        </Paper>
+      {/* ROW 1: HEALTH & CAPACITY */}
+      <Grid container spacing={2} mb={3}>
+        <Grid item xs={12} md={3}>
+          <GrafanaPanel title="Cluster Status" panelId={PANELS.health} height="200px" />
+        </Grid>
+        <Grid item xs={12} md={3}>
+          <GrafanaPanel title="Capacity Source" panelId={PANELS.capacity} height="200px" />
+        </Grid>
+        <Grid item xs={12} md={3}>
+          <GrafanaPanel title="Down OSDs" panelId={PANELS.down_osds} height="200px" />
+        </Grid>
+        <Grid item xs={12} md={3}>
+          <GrafanaPanel title="Unclean PGs" panelId={PANELS.unclean_pgs} height="200px" />
+        </Grid>
+      </Grid>
 
-        {/* Capacity Utilization removed per request */}
+      {/* ROW 2: PERFORMANCE */}
+      <Grid container spacing={2} mb={3}>
+        <Grid item xs={12} md={4}>
+          <GrafanaPanel title="Total IOPS" panelId={PANELS.iops} height="350px" />
+        </Grid>
+        <Grid item xs={12} md={4}>
+          <GrafanaPanel title="Throughput" panelId={PANELS.throughput} height="350px" />
+        </Grid>
+        <Grid item xs={12} md={4}>
+          <GrafanaPanel title="Latency" panelId={PANELS.latency} height="350px" />
+        </Grid>
+      </Grid>
 
-        {/* Real-Time IOPS Graph */}
-        <Paper elevation={0} sx={{ p: 3, mb: 4, bgcolor: 'background.paper' }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
-            <Typography variant="h6" fontWeight="bold">
-              IOPS Performance (Real-Time)
-            </Typography>
-            <Chip 
-              label={`${filteredTimeSeriesData.length} data points`}
-              size="small"
-              variant="outlined"
-            />
-          </Stack>
-          <Divider sx={{ my: 2 }} />
-          {filteredTimeSeriesData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={filteredTimeSeriesData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                <XAxis 
-                  dataKey="time" 
-                  tick={{ fontSize: 12, fill: theme.palette.text.secondary }}
-                  stroke={theme.palette.text.secondary}
-                />
-                <YAxis 
-                  tick={{ fontSize: 12, fill: theme.palette.text.secondary }}
-                  stroke={theme.palette.text.secondary}
-                  label={{ value: 'IOPS', angle: -90, position: 'insideLeft', fill: theme.palette.text.secondary }}
-                />
-                <Tooltip content={<CustomTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                {clusters.map((cluster, index) => (
-                  <Line
-                    key={cluster.cluster_name}
-                    type="monotone"
-                    dataKey={`${cluster.cluster_name}_iops`}
-                    name={cluster.cluster_name}
-                    stroke={CLUSTER_COLORS[index % CLUSTER_COLORS.length]}
-                    strokeWidth={2}
-                    dot={false}
-                  />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
-          ) : (
-            <Box sx={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Typography color="text.secondary">Collecting data...</Typography>
-            </Box>
-          )}
-        </Paper>
-
-        {/* Real-Time Throughput Graph */}
-        <Paper elevation={0} sx={{ p: 3, bgcolor: 'background.paper' }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
-            <Typography variant="h6" fontWeight="bold">
-              Throughput (Real-Time)
-            </Typography>
-            <Chip 
-              label={`Updated ${new Date().toLocaleTimeString()}`}
-              size="small"
-              variant="outlined"
-            />
-          </Stack>
-          <Divider sx={{ my: 2 }} />
-          {filteredTimeSeriesData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={filteredTimeSeriesData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                <XAxis 
-                  dataKey="time" 
-                  tick={{ fontSize: 12, fill: theme.palette.text.secondary }}
-                  stroke={theme.palette.text.secondary}
-                />
-                <YAxis 
-                  tick={{ fontSize: 12, fill: theme.palette.text.secondary }}
-                  stroke={theme.palette.text.secondary}
-                  label={{ value: 'MB/s', angle: -90, position: 'insideLeft', fill: theme.palette.text.secondary }}
-                />
-                <Tooltip content={<CustomTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                {clusters.map((cluster, index) => (
-                  <Area
-                    key={cluster.cluster_name}
-                    type="monotone"
-                    dataKey={`${cluster.cluster_name}_throughput`}
-                    name={cluster.cluster_name}
-                    stroke={CLUSTER_COLORS[index % CLUSTER_COLORS.length]}
-                    fill={CLUSTER_COLORS[index % CLUSTER_COLORS.length]}
-                    fillOpacity={0.6}
-                    strokeWidth={2}
-                  />
-                ))}
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <Box sx={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Typography color="text.secondary">Collecting data...</Typography>
-            </Box>
-          )}
-        </Paper>
-      </Box>
+      {/* ROW 3: INFRASTRUCTURE */}
+      <Grid container spacing={2}>
+        <Grid item xs={12} md={3}>
+          <GrafanaPanel title="OSD Status Counts" panelId={PANELS.osd_status} height="300px" />
+        </Grid>
+        <Grid item xs={12} md={6}>
+          <GrafanaPanel title="Top Pools Usage" panelId={PANELS.top_pools} height="300px" />
+        </Grid>
+        <Grid item xs={12} md={3}>
+          <GrafanaPanel title="Recovery Activity" panelId={PANELS.recovery} height="300px" />
+        </Grid>
+      </Grid>
     </Box>
   );
 }

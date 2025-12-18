@@ -15,6 +15,7 @@ NC='\033[0m' # No Color
 # Configuration
 BACKEND_DIR="/root/ceph-hub/backend"
 FRONTEND_DIR="/root/ceph-hub/frontend"
+CLIENT_FRONTEND_DIR="/root/ceph-hub/client-frontend"
 LOG_FILE="/tmp/backend.log"
 PID_FILE="/tmp/ceph-hub-backend.pid"
 
@@ -89,6 +90,35 @@ build_frontend() {
         log_info "Build output: $FRONTEND_DIR/dist/"
     else
         log_error "Frontend build failed"
+        exit 1
+    fi
+}
+
+# Function to build client frontend
+build_client_frontend() {
+    log_info "Building client frontend..."
+    
+    if [ ! -d "$CLIENT_FRONTEND_DIR" ]; then
+        log_error "Client Frontend directory not found: $CLIENT_FRONTEND_DIR"
+        exit 1
+    fi
+    
+    cd "$CLIENT_FRONTEND_DIR"
+    
+    # Check if node_modules exists
+    if [ ! -d "node_modules" ]; then
+        log_warning "node_modules not found, installing dependencies..."
+        npm install
+    fi
+    
+    # Build
+    npm run build
+    
+    if [ $? -eq 0 ]; then
+        log_success "Client Frontend built successfully"
+        log_info "Build output: $CLIENT_FRONTEND_DIR/dist/"
+    else
+        log_error "Client Frontend build failed"
         exit 1
     fi
 }
@@ -220,6 +250,7 @@ case "${1:-deploy}" in
     deploy)
         log_info "=== Starting Full Deployment ==="
         build_frontend
+        build_client_frontend
         stop_backend
         start_backend
         check_status

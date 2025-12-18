@@ -122,7 +122,7 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                     <Box sx={{ flexGrow: 1 }} />
 
                     {/* Theme Toggle, Terminal & User Menu - Always visible */}
-                    <Box sx={{ 
+                    <Box sx={{
                         pointerEvents: 'auto',
                         display: 'flex',
                         alignItems: 'center',
@@ -130,9 +130,9 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                         mr: 2
                     }}>
                         <Tooltip title={themeMode === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
-                            <IconButton 
+                            <IconButton
                                 onClick={() => onCephControlClick('toggle-theme')}
-                                sx={{ 
+                                sx={{
                                     color: themeMode === 'dark' ? '#fff' : '#000',
                                     bgcolor: themeMode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)',
                                     '&:hover': { bgcolor: themeMode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)' }
@@ -141,11 +141,11 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                                 {themeMode === 'dark' ? <Brightness7Icon /> : <Brightness4Icon />}
                             </IconButton>
                         </Tooltip>
-                        
+
                         <Tooltip title="Open Terminal">
-                            <IconButton 
+                            <IconButton
                                 onClick={() => onCephControlClick('toggle-terminal')}
-                                sx={{ 
+                                sx={{
                                     color: themeMode === 'dark' ? '#fff' : '#000',
                                     bgcolor: themeMode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)',
                                     '&:hover': { bgcolor: themeMode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)' }
@@ -161,7 +161,7 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                                 <Button
                                     onClick={handleUserClick}
                                     startIcon={<PersonIcon />}
-                                    sx={{ 
+                                    sx={{
                                         textTransform: 'none',
                                         color: themeMode === 'dark' ? '#fff' : '#000',
                                         bgcolor: themeMode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)',
@@ -223,7 +223,7 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                             <Tooltip title="Notifications">
                                 <IconButton
                                     onClick={() => onCephControlClick('notifications')}
-                                    sx={{ 
+                                    sx={{
                                         ml: 1,
                                         color: themeMode === 'dark' ? '#fff' : '#000'
                                     }}
@@ -238,7 +238,7 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                             <Tooltip title="Settings">
                                 <IconButton
                                     onClick={() => onCephControlClick('settings')}
-                                    sx={{ 
+                                    sx={{
                                         ml: 1,
                                         color: themeMode === 'dark' ? '#fff' : '#000'
                                     }}
@@ -251,7 +251,7 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
                             <Tooltip title="Help">
                                 <IconButton
                                     onClick={() => onCephControlClick('help')}
-                                    sx={{ 
+                                    sx={{
                                         ml: 1,
                                         color: themeMode === 'dark' ? '#fff' : '#000'
                                     }}
@@ -268,7 +268,19 @@ const GlobalLayout = ({ activeTab, onTabChange, children, showCephControls, onCe
             {/* Add top margin to account for the absolute AppBar. 
                 If showing Ceph controls (Overlay Mode), we want the iframe to start at 0 
                 so the React Navbar covers the Ceph Navbar. */}
-            <Box sx={{ flex: 1, mt: showCephControls ? 0 : '48px', overflow: 'auto', position: 'relative', bgcolor: '#000' }}>
+            <Box
+                sx={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    width: '100%',
+                    minWidth: 0, // CRITICAL FIX for flex children
+                    mt: showCephControls ? 0 : '48px',
+                    overflow: 'auto',
+                    position: 'relative',
+                    bgcolor: '#000'
+                }}
+            >
                 {children}
             </Box>
 

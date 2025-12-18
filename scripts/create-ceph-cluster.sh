@@ -14,7 +14,7 @@ readonly ADMIN_USER="root"
 readonly HUB_INVENTORY_FILE="/root/.ceph-hub-inventory"
 readonly ADD_HOST_SCRIPT="/usr/local/bin/add-ceph-host.sh"
 readonly SETUP_HOST_SCRIPT="/usr/local/bin/setup-ceph-host.sh"
-readonly CEPH_HUB_IMAGE="mayur4517/ceph-hub"  # Docker image for Ceph cluster
+readonly CEPH_HUB_IMAGE="docker.io/mayur4517/ceph-hub"  # Docker image for Ceph cluster
 
 # --- Helper Functions ---
 log_step() { echo "--- [$1] $2 ---"; }
@@ -50,7 +50,14 @@ pull_ceph_image() {
     ssh "$ADMIN_USER@$host" bash <<EOF
 set -e
 echo "Pulling image: $image"
-docker pull "$image" || podman pull "$image"
+if command -v docker &> /dev/null; then
+    docker pull "$image"
+elif command -v podman &> /dev/null; then
+    podman pull "$image"
+else
+    echo "Error: Neither docker nor podman found on $host"
+    exit 1
+fi
 echo "Image pulled successfully"
 EOF
     
@@ -114,7 +121,10 @@ main() {
     log_info "New FSID: $fsid"
 
     # --- [4/6] Build Bootstrap Command ---
-    local bootstrap_cmd="cephadm bootstrap --mon-ip $bootstrap_node --fsid $fsid --allow-fqdn-hostname --allow-overwrite --image $CEPH_HUB_IMAGE"
+    # Note: --image is a global argument in some cephadm versions, so we put it before 'bootstrap' just in case,
+    # or we check the usage. The user's error showed it as a global arg.
+    # We also add --allow-mismatched-release because the host cephadm (Squid) might differ from the container image (Tentacle/Other).
+    local bootstrap_cmd="cephadm --image $CEPH_HUB_IMAGE bootstrap --mon-ip $bootstrap_node --fsid $fsid --allow-fqdn-hostname --allow-overwrite --allow-mismatched-release"
     
     if [ -n "$HUB_DASHBOARD_USER" ]; then
         log_info "Setting initial dashboard user."
@@ -133,6 +143,10 @@ main() {
     # --- [5.5/6] Configure Dashboard User Properly ---
     log_step "5.5/6" "Configuring dashboard authentication..."
     
+    # Use env vars or default to admin
+    local d_user="${HUB_DASHBOARD_USER:-admin}"
+    local d_pass="${HUB_DASHBOARD_PASS:-admin}"
+
     # Wait a moment for dashboard to be ready
     sleep 3
     
@@ -142,25 +156,26 @@ main() {
         log_info "✓ Password policy disabled"
     fi
     
-    # 2. Set password explicitly (even though bootstrap set it, ensure it's correct)
+    # 2. Set password explicitly (using robust echo method inside container)
     log_info "Ensuring dashboard password is set correctly..."
-    if ssh "$ADMIN_USER@$bootstrap_node" "echo '$dash_pass' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-set-password $dash_user -i /tmp/pass.txt && rm /tmp/pass.txt'" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io"; then
+    # We use echo inside the container to avoid stdin pipe issues with cephadm shell
+    if ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- bash -c 'echo \"$d_pass\" > /tmp/pass.txt && ceph dashboard ac-user-set-password \"$d_user\" -i /tmp/pass.txt && rm /tmp/pass.txt'" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io"; then
         log_info "✓ Password configured"
     fi
     
     # 3. Disable password update requirement
     log_info "Disabling password update requirement..."
-    ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-set-password-policy $dash_user --enabled=false" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io" || true
+    ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-set-password-policy $d_user --enabled=false" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io" || true
     
     # 4. Enable the user
-    log_info "Enabling dashboard user '$dash_user'..."
-    if ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-enable $dash_user" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io"; then
+    log_info "Enabling dashboard user '$d_user'..."
+    if ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-enable $d_user" 2>&1 | grep -v "Inferring\|Using ceph image\|quay.io\|docker.io"; then
         log_info "✓ Dashboard user enabled"
     fi
     
     # 5. Verify user status
     log_info "Verifying user configuration..."
-    ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-show $dash_user" 2>&1 | grep -E '"enabled"|"pwdUpdateRequired"' || true
+    ssh "$ADMIN_USER@$bootstrap_node" "cephadm shell -- ceph dashboard ac-user-show $d_user" 2>&1 | grep -E '"enabled"|"pwdUpdateRequired"' || true
     
     log_info "✓ Dashboard authentication configured successfully"
 
@@ -196,7 +211,7 @@ main() {
     # Auto-configure dashboard credentials to prevent auth errors
     log_step "FINAL" "Configuring dashboard credentials"
     local first_host="${all_hosts[0]}"
-    if /usr/local/bin/auto-configure-cluster-credentials.sh "$cluster_name" "$first_host" "$dash_user" "$dash_pass" 2>&1 | grep -v "Inferring\|Using ceph image"; then
+    if /usr/local/bin/auto-configure-cluster-credentials.sh "$cluster_name" "$first_host" "$d_user" "$d_pass" 2>&1 | grep -v "Inferring\|Using ceph image"; then
         log_info "✓ Dashboard credentials configured and verified"
     else
         log_info "⚠ Warning: Could not verify credentials. Authentication may fail."

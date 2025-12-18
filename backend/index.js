@@ -17,11 +17,11 @@ const jwt = require('jsonwebtoken');
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-  path: '/terminal/socket.io',
-  cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
-  }
+    path: '/terminal/socket.io',
+    cors: {
+        origin: '*',
+        methods: ['GET', 'POST']
+    }
 });
 
 const PORT = process.env.PORT || 4000;
@@ -35,7 +35,7 @@ const USERS_DIR = path.resolve(__dirname, 'data');
 const USERS_FILE = path.join(USERS_DIR, 'users.json');
 
 async function ensureUsersDir() {
-    try { await fs.mkdir(USERS_DIR, { recursive: true }); } catch (e) {}
+    try { await fs.mkdir(USERS_DIR, { recursive: true }); } catch (e) { }
 }
 
 async function readUsers() {
@@ -104,11 +104,11 @@ if (frontendPath) {
 }
 
 // Serve client application
-const clientPath = path.resolve(__dirname, '../client/dist');
+const clientPath = path.resolve(__dirname, '../client-frontend/dist');
 if (fsSync.existsSync(clientPath)) {
     app.use('/client', express.static(clientPath));
     console.log('Serving client application from', clientPath);
-    
+
     // Client SPA fallback
     app.get('/client/*', (req, res) => {
         res.sendFile(path.join(clientPath, 'index.html'));
@@ -117,7 +117,93 @@ if (fsSync.existsSync(clientPath)) {
     console.warn('Client application not found at', clientPath);
 }
 
-// Helper to read inventory
+const { Pool } = require('pg');
+
+// Database connection
+const pool = new Pool({
+    user: 'postgres',
+    host: 'localhost',
+    database: 'ceph_hub',
+    password: 'postgres', // Using trusted auth locally, but good to have
+    port: 5432,
+});
+
+// Helper to sync file-based data to DB (Migration/Sync)
+async function syncDataToDb() {
+    try {
+        console.log('Syncing data to database...');
+
+        // 1. Sync Clusters from Inventory
+        const inventory = await getInventory();
+        for (const cluster of inventory) {
+            await pool.query(
+                `INSERT INTO clusters (id, name, status, rgw_endpoint_url) 
+                 VALUES ($1, $2, 'Online', $3) 
+                 ON CONFLICT (id) DO NOTHING`,
+                [cluster.name, cluster.name, `http://${cluster.ips[0]}:8000`] // Default RGW assumption
+            );
+        }
+
+        // 2. Sync Users
+        const users = await readUsers();
+        for (const user of users) {
+            const id = user.id || user.username;
+            const name = user.name || user.username;
+            const email = user.email || `${user.username}@example.com`;
+            const role = user.role || (user.username === 'admin' ? 'admin' : 'client');
+
+            if (!id) continue; // Skip invalid users
+
+            await pool.query(
+                `INSERT INTO tenants (id, name, email, role, assigned_cluster_id) 
+                 VALUES ($1, $2, $3, $4, $5) 
+                 ON CONFLICT (id) DO UPDATE SET 
+                 name = EXCLUDED.name, email = EXCLUDED.email, role = EXCLUDED.role`,
+                [id, name, email, role, user.clusterId || null]
+            );
+        }
+        console.log('Data sync complete.');
+    } catch (err) {
+        console.error('Data sync failed:', err);
+    }
+}
+
+// Run sync on startup
+syncDataToDb();
+
+// Middleware: Resolve Tenant Cluster
+async function resolveTenantCluster(req, res, next) {
+    // Skip for admin, public routes, or Prometheus scraping
+    if (req.path.startsWith('/api/admin') || req.path.startsWith('/api/login') || req.path.startsWith('/api/prometheus')) return next();
+
+    // Mock user for now if not authenticated (should be replaced with real auth)
+    const userId = req.headers['x-user-id'];
+    if (!userId) return next();
+
+    try {
+        const result = await pool.query('SELECT * FROM tenants WHERE id = $1', [userId]);
+        const tenant = result.rows[0];
+
+        if (!tenant) return res.status(401).json({ error: 'User not found' });
+
+        if (tenant.role === 'admin') return next(); // Admins bypass
+
+        if (!tenant.assigned_cluster_id) {
+            return res.status(403).json({ error: 'Account Pending: No cluster assigned.' });
+        }
+
+        req.user = tenant;
+        req.targetCluster = tenant.assigned_cluster_id;
+        next();
+    } catch (err) {
+        console.error('Tenant resolution error:', err);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+}
+
+app.use(resolveTenantCluster);
+
+// Helper to read inventory (kept for backward compatibility)
 async function getInventory() {
     try {
         const data = await fs.readFile(INVENTORY_FILE, 'utf8');
@@ -132,6 +218,78 @@ async function getInventory() {
 }
 
 // Routes
+
+// --- PROMETHEUS DISCOVERY ENDPOINT ---
+app.get('/api/prometheus/targets', async (req, res) => {
+    try {
+        // Read inventory file
+        const inventoryData = await fs.readFile(INVENTORY_FILE, 'utf8').catch(() => '');
+        const lines = inventoryData.split('\n').filter(line => line.trim() && !line.startsWith('#'));
+
+        const targets = lines.map(line => {
+            const [name, ips] = line.split('=');
+            if (!name || !ips) return null;
+
+            const ipList = ips.split(',');
+            const mgrIp = ipList[0]; // Assume first IP matches
+
+            return {
+                targets: [`${mgrIp}:9283`],
+                labels: {
+                    cluster: name,
+                    env: 'production'
+                }
+            };
+        }).filter(Boolean);
+
+        // If no targets found, fallback to localhost for demo/debug
+        if (targets.length === 0) {
+            targets.push({
+                targets: ['host.docker.internal:9283'],
+                labels: { cluster: 'local-demo', env: 'dev' }
+            });
+        }
+
+        res.json(targets);
+    } catch (err) {
+        console.error('Error serving Prometheus targets:', err);
+        res.status(500).json({ error: 'Failed to generate targets' });
+    }
+});
+
+// 0. Admin: List Tenants
+app.get('/api/admin/tenants', async (req, res) => {
+    try {
+        const result = await pool.query(`
+            SELECT t.*, c.name as cluster_name 
+            FROM tenants t 
+            LEFT JOIN clusters c ON t.assigned_cluster_id = c.id
+            ORDER BY t.created_at DESC
+        `);
+        res.json(result.rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// 0.1 Admin: Assign Cluster
+app.put('/api/admin/tenants/:id/assign-cluster', async (req, res) => {
+    const { id } = req.params;
+    const { cluster_id } = req.body;
+
+    try {
+        await pool.query('UPDATE tenants SET assigned_cluster_id = $1 WHERE id = $2', [cluster_id, id]);
+
+        // Update local file for backward compatibility
+        const users = await readUsers();
+        const updatedUsers = users.map(u => u.id === id ? { ...u, clusterId: cluster_id } : u);
+        await writeUsers(updatedUsers);
+
+        res.json({ message: 'Cluster assigned successfully' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
 
 // 1. List Clusters
 app.get('/api/clusters', async (req, res) => {
@@ -265,7 +423,7 @@ app.post('/api/clusters/fix-auth', async (req, res) => {
         // Get cluster IPs from inventory
         const inventory = await fs.readFile(INVENTORY_FILE, 'utf8');
         const clusterLine = inventory.split('\n').find(line => line.startsWith(`${clusterName}=`));
-        
+
         if (!clusterLine) {
             return res.status(404).json({ error: `Cluster ${clusterName} not found in inventory` });
         }
@@ -279,22 +437,22 @@ app.post('/api/clusters/fix-auth', async (req, res) => {
 
         // Call auto-configure-cluster-credentials.sh script
         const scriptPath = `${SCRIPT_DIR}/auto-configure-cluster-credentials.sh`;
-        
-        exec(`${scriptPath} "${clusterName}" "${mgrIp}" "${username}" "${password}"`, 
+
+        exec(`${scriptPath} "${clusterName}" "${mgrIp}" "${username}" "${password}"`,
             { env: { ...process.env, FORCE_UPDATE: 'true' } },
             async (error, stdout, stderr) => {
                 if (error) {
                     console.error(`Error fixing auth for ${clusterName}:`, error);
                     console.error('stderr:', stderr);
-                    return res.status(500).json({ 
+                    return res.status(500).json({
                         error: 'Failed to update credentials',
-                        details: stderr || error.message 
+                        details: stderr || error.message
                     });
                 }
-                
+
                 console.log(`Successfully updated credentials for ${clusterName}`);
                 console.log('stdout:', stdout);
-                
+
                 // Delete cached token to force re-authentication with new credentials
                 const tokenPath = path.join('/tmp/ceph-hub-tokens', `${clusterName}.token`);
                 try {
@@ -304,9 +462,9 @@ app.post('/api/clusters/fix-auth', async (req, res) => {
                     // Token file might not exist, that's okay
                     console.log(`No cached token to delete for ${clusterName}`);
                 }
-                
-                res.json({ 
-                    success: true, 
+
+                res.json({
+                    success: true,
                     message: `Dashboard credentials updated for ${clusterName}`,
                     output: stdout
                 });
@@ -331,7 +489,7 @@ app.delete('/api/clusters/:name', async (req, res) => {
         // Check if cluster exists in inventory
         const inventory = await fs.readFile(INVENTORY_FILE, 'utf8');
         const clusterExists = inventory.split('\n').some(line => line.startsWith(`${name}=`));
-        
+
         if (!clusterExists) {
             return res.status(404).json({ error: `Cluster ${name} not found in inventory` });
         }
@@ -339,24 +497,24 @@ app.delete('/api/clusters/:name', async (req, res) => {
         // Call delete-ceph-cluster.sh script
         const scriptPath = `${SCRIPT_DIR}/delete-ceph-cluster.sh`;
         const cleanDisksArg = cleanDisks === 'true' ? 'true' : 'false';
-        
+
         console.log(`Deleting cluster ${name} with cleanDisks=${cleanDisksArg}...`);
-        
-        exec(`${scriptPath} "${name}" "${cleanDisksArg}"`, 
+
+        exec(`${scriptPath} "${name}" "${cleanDisksArg}"`,
             { env: { ...process.env } },
             async (error, stdout, stderr) => {
                 if (error) {
                     console.error(`Error deleting cluster ${name}:`, error);
                     console.error('stderr:', stderr);
-                    return res.status(500).json({ 
+                    return res.status(500).json({
                         error: 'Failed to delete cluster',
-                        details: stderr || error.message 
+                        details: stderr || error.message
                     });
                 }
-                
+
                 console.log(`Successfully deleted cluster ${name}`);
                 console.log('stdout:', stdout);
-                
+
                 // Delete credentials file entry
                 try {
                     const credentialsFile = '/root/.ceph-hub-credentials';
@@ -370,7 +528,7 @@ app.delete('/api/clusters/:name', async (req, res) => {
                 } catch (err) {
                     console.log(`No credentials to remove for ${name}`);
                 }
-                
+
                 // Delete cached token
                 const tokenPath = path.join('/tmp/ceph-hub-tokens', `${name}.token`);
                 try {
@@ -380,9 +538,9 @@ app.delete('/api/clusters/:name', async (req, res) => {
                     // Token file might not exist, that's okay
                     console.log(`No cached token to delete for ${name}`);
                 }
-                
-                res.json({ 
-                    success: true, 
+
+                res.json({
+                    success: true,
                     message: `Cluster ${name} deleted successfully`,
                     output: stdout
                 });
@@ -404,10 +562,10 @@ app.post('/api/exec', ensureAuth, async (req, res) => {
     try {
         // Merge provided env with process.env
         const execEnv = env ? { ...process.env, ...env } : process.env;
-        
+
         // Use spawn for safer streaming and to avoid shell interpolation by default
-        const proc = spawn(command, Array.isArray(args) ? args : [], { 
-            cwd: cwd || undefined, 
+        const proc = spawn(command, Array.isArray(args) ? args : [], {
+            cwd: cwd || undefined,
             shell: false,
             env: execEnv
         });
@@ -452,25 +610,25 @@ app.post('/api/exec/stream', ensureAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no'); // Disable nginx buffering
-    
+
     // Send initial comment to establish SSE connection
     res.write(':ok\n\n');
     res.flushHeaders();
-    
+
     const startTime = Date.now();
 
     try {
         // Merge provided env with process.env
         const execEnv = env ? { ...process.env, ...env } : process.env;
-        
+
         console.log(`[EXEC/STREAM] Spawning process...`);
-        const proc = spawn(command, Array.isArray(args) ? args : [], { 
-            cwd: cwd || undefined, 
+        const proc = spawn(command, Array.isArray(args) ? args : [], {
+            cwd: cwd || undefined,
             shell: false,
             env: execEnv
         });
         console.log(`[EXEC/STREAM] Process spawned with PID: ${proc.pid}`);
-        
+
         // Debug: Check if process is still running after spawn
         setTimeout(() => {
             if (!proc.killed) {
@@ -567,7 +725,7 @@ app.post('/api/ssh', ensureAuth, async (req, res) => {
                     return res.json({ host, username, command, exitCode, stdout, stderr });
                 }
             }).on('data', (data) => { stdout += data.toString(); })
-            .stderr.on('data', (data) => { stderr += data.toString(); });
+                .stderr.on('data', (data) => { stderr += data.toString(); });
         });
     }).on('error', (err) => {
         if (!responded) {
@@ -649,32 +807,32 @@ app.post('/api/images', (req, res) => {
     // The script expects: --name <image-name> --config <config-json>
     // We'll pass the config as a JSON string
     const configJson = JSON.stringify(config);
-    
+
     // Escape single quotes in JSON for shell
     const escapedConfig = configJson.replace(/'/g, "'\\''");
-    
+
     let cmd = `${SCRIPT_DIR}/create-cluster-image.sh --name "${config.name}" --config '${escapedConfig}'`;
-    
+
     // If spec file is provided, save it and pass the path to the script
     if (specFile && specFile.content) {
         try {
             const specFilePath = `/var/lib/ceph-hub/cluster-images/${config.name}.yaml`;
-            
+
             // Ensure directory exists
             exec('mkdir -p /var/lib/ceph-hub/cluster-images', (mkdirError) => {
                 if (mkdirError) {
                     console.error('Failed to create images directory:', mkdirError);
                     return res.status(500).json({ error: 'Failed to create images directory' });
                 }
-                
+
                 // Write spec file to disk
                 try {
                     fsSync.writeFileSync(specFilePath, specFile.content, 'utf8');
                     console.log(`Spec file saved to: ${specFilePath}`);
-                    
+
                     // Add spec file flag to command
                     cmd += ` --spec-file "${specFilePath}"`;
-                    
+
                     // Execute the create script
                     exec(cmd, (error, stdout, stderr) => {
                         if (error) {
@@ -708,12 +866,12 @@ app.post('/api/images', (req, res) => {
 app.delete('/api/images/:name', (req, res) => {
     const { name } = req.params;
     const { force } = req.query;
-    
+
     let cmd = `${SCRIPT_DIR}/delete-cluster-image.sh --image-name "${name}"`;
     if (force === 'true') {
         cmd += ' --force';
     }
-    
+
     exec(cmd, (error, stdout, stderr) => {
         if (error) {
             console.error('Delete image error:', stderr);
@@ -738,13 +896,13 @@ app.post('/api/images/:name/deploy', (req, res) => {
     // The script expects: --image-name <name> --cluster-name <name> --hosts <json> --dash-user <user> --dash-pass <pass>
     const hostsJson = JSON.stringify(hosts);
     const escapedHosts = hostsJson.replace(/'/g, "'\\''");
-    
+
     let cmd = `${SCRIPT_DIR}/deploy-from-image.sh --image-name "${name}" --cluster-name "${clusterName}" --hosts '${escapedHosts}' --dash-user "${dashUser}" --dash-pass "${dashPass}"`;
-    
+
     if (commonPassword) {
         cmd += ` --common-password "${commonPassword}"`;
     }
-    
+
     exec(cmd, { maxBuffer: 10 * 1024 * 1024 }, (error, stdout, stderr) => {
         if (error) {
             console.error('Deploy from image error:', stderr);
@@ -842,7 +1000,7 @@ app.get('/api/cache/overview-all', async (req, res) => {
 async function refreshClusterTokensForAll() {
     try {
         const clusters = await getInventory();
-        
+
         // Read credentials file to get cluster-specific credentials
         let credentials = {};
         try {
@@ -869,7 +1027,7 @@ async function refreshClusterTokensForAll() {
         const promises = clusters.map(cluster => new Promise((resolve) => {
             const mgrIp = cluster.ips[0];
             const creds = credentials[cluster.name];
-            
+
             if (!creds) {
                 console.warn(`No credentials found for cluster ${cluster.name}, skipping token refresh`);
                 return resolve({ cluster: cluster.name, success: false, error: 'No credentials configured' });
@@ -959,7 +1117,7 @@ app.post('/api/auth/change-password', async (req, res) => {
         }
 
         const { username, currentPassword, newPassword } = req.body || {};
-        
+
         if (!username || !currentPassword || !newPassword) {
             return res.status(400).json({ error: 'username, currentPassword, and newPassword required' });
         }
@@ -1091,34 +1249,96 @@ io.on('connection', (socket) => {
     });
 });
 
+// --- Volume Management APIs ---
+
+// 17. List Volumes for Tenant
+app.get('/api/volumes', resolveTenantCluster, async (req, res) => {
+    try {
+        const tenantId = req.user.id;
+        const result = await pool.query(
+            'SELECT * FROM volumes WHERE tenant_id = $1 ORDER BY created_at DESC',
+            [tenantId]
+        );
+        res.json(result.rows);
+    } catch (err) {
+        console.error('List volumes error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// 18. Create Volume
+app.post('/api/volumes', resolveTenantCluster, async (req, res) => {
+    const { name, size } = req.body;
+    const tenant = req.user;
+    const clusterName = tenant.assigned_cluster_id; // Assuming this is the cluster name for now
+
+    if (!name || !size) return res.status(400).json({ error: 'Name and size are required' });
+
+    try {
+        // 1. Create RBD image on Ceph Cluster
+        // Note: Using 'rbd create' via ceph-hub CLI wrapper
+        // Syntax: ceph-hub <cluster> rbd create <pool>/<image> --size <size>
+        // We'll use a default pool 'vm-images' for now
+        const poolName = 'vm-images';
+        const imageName = `${tenant.name}-${name}`; // Namespace by tenant name to avoid collisions
+
+        const cmd = `ceph-hub ${clusterName} rbd create ${poolName}/${imageName} --size ${size}`;
+        console.log(`Executing: ${cmd}`);
+
+        await new Promise((resolve, reject) => {
+            exec(cmd, (error, stdout, stderr) => {
+                if (error) {
+                    console.error(`RBD Create Error: ${stderr}`);
+                    reject(new Error(stderr || 'Failed to create volume on Ceph'));
+                } else {
+                    resolve(stdout);
+                }
+            });
+        });
+
+        // 2. Record in Database
+        const result = await pool.query(
+            `INSERT INTO volumes (name, size, status, cluster_id, tenant_id, device_path) 
+             VALUES ($1, $2, 'Available', $3, $4, $5) 
+             RETURNING *`,
+            [name, size, clusterName, tenant.id, `${poolName}/${imageName}`]
+        );
+
+        res.status(201).json(result.rows[0]);
+    } catch (err) {
+        console.error('Create volume error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // 17. Get Prometheus Metrics from a Cluster
 app.get('/api/metrics/prometheus/:cluster', async (req, res) => {
     const { cluster } = req.params;
     const { query, start, end, step } = req.query;
-    
+
     try {
         const clusters = await getInventory();
         const clusterInfo = clusters.find(c => c.name === cluster);
-        
+
         if (!clusterInfo) {
             return res.status(404).json({ error: 'Cluster not found' });
         }
-        
+
         const mgr_ip = clusterInfo.ips[0];
         const prometheus_url = `http://${mgr_ip}:9095`;
-        
+
         const url_params = new URLSearchParams();
         if (query) url_params.append('query', query);
         if (start) url_params.append('start', start);
         if (end) url_params.append('end', end);
         if (step) url_params.append('step', step || '15s');
-        
+
         const prom_endpoint = end ? 'query_range' : 'query';
         const prom_url = `${prometheus_url}/api/v1/${prom_endpoint}?${url_params.toString()}`;
-        
+
         const response = await fetch(prom_url);
         const data = await response.json();
-        
+
         res.json(data);
     } catch (err) {
         console.error('Prometheus query error:', err);
@@ -1126,73 +1346,58 @@ app.get('/api/metrics/prometheus/:cluster', async (req, res) => {
     }
 });
 
-// 18. Get Multi-Cluster Aggregated Metrics
-app.get('/api/metrics/multi-cluster', async (req, res) => {
-    const { metric, timeRange } = req.query;
-    
+// 18. Multi-Cluster Metrics Proxy
+// Frontend calls this to get time-series data for all clusters
+// Using native fetch in Node 20+
+
+// 18. Multi-Cluster Metrics Proxy
+// Frontend calls this to get time-series data for all clusters
+app.post('/api/metrics/multi-cluster', async (req, res) => {
+    const { clusters, metrics, start, end, step } = req.body;
+    const PROMETHEUS_URL = 'http://localhost:9091';
+
     try {
-        const clusters = await getInventory();
         const now = Math.floor(Date.now() / 1000);
-        const start = now - (parseInt(timeRange) || 3600);
-        
-        const results = await Promise.all(
-            clusters.map(async (cluster) => {
-                try {
-                    const mgr_ip = cluster.ips[0];
-                    const prometheus_url = `http://${mgr_ip}:9095`;
-                    
+        const startTime = start || (now - 3600);
+
+        const results = await Promise.all(clusters.map(async (cluster) => {
+            try {
+                const labelFilter = `cluster="${cluster.name || cluster.cluster_name}"`;
+                const clusterData = { cluster: cluster.name || cluster.cluster_name };
+
+                for (const metric of metrics) {
                     let query = '';
                     switch (metric) {
-                        case 'capacity':
-                            query = 'ceph_cluster_total_bytes';
-                            break;
-                        case 'used':
-                            query = 'ceph_cluster_total_used_bytes';
-                            break;
-                        case 'iops':
-                            query = 'sum(rate(ceph_pool_rd[1m]) + rate(ceph_pool_wr[1m]))';
-                            break;
-                        case 'read_throughput':
-                            query = 'sum(rate(ceph_pool_rd_bytes[1m]))';
-                            break;
-                        case 'write_throughput':
-                            query = 'sum(rate(ceph_pool_wr_bytes[1m]))';
-                            break;
-                        case 'pool_capacity':
-                            query = 'ceph_pool_bytes_used';
-                            break;
-                        case 'pool_iops':
-                            query = 'rate(ceph_pool_rd[1m]) + rate(ceph_pool_wr[1m])';
-                            break;
-                        default:
-                            query = metric;
+                        case 'health': query = `ceph_health_status{${labelFilter}}`; break;
+                        case 'used_bytes': query = `ceph_cluster_total_used_bytes{${labelFilter}}`; break;
+                        // Use Pool metrics for IOPS/Throughput as they are more reliably populated
+                        case 'iops': query = `sum(rate(ceph_pool_rd[1m]{${labelFilter}})) + sum(rate(ceph_pool_wr[1m]{${labelFilter}}))`; break;
+                        case 'throughput': query = `sum(rate(ceph_pool_rd_bytes[1m]{${labelFilter}})) + sum(rate(ceph_pool_wr_bytes[1m]{${labelFilter}}))`; break;
+                        // Latency is an OSD gauge
+                        case 'latency': query = `avg(ceph_osd_commit_latency_ms{${labelFilter}})`; break;
                     }
-                    
-                    const url = `${prometheus_url}/api/v1/query_range?query=${encodeURIComponent(query)}&start=${start}&end=${now}&step=15s`;
-                    const response = await fetch(url, { timeout: 5000 });
-                    const data = await response.json();
-                    
-                    return {
-                        cluster: cluster.name,
-                        status: 'success',
-                        data: data.data || {}
-                    };
-                } catch (err) {
-                    return {
-                        cluster: cluster.name,
-                        status: 'error',
-                        error: err.message
-                    };
+                    if (!query) continue;
+
+                    const queryUrl = `${PROMETHEUS_URL}/api/v1/query_range?query=${encodeURIComponent(query)}&start=${startTime}&end=${now}&step=${step || '15s'}`;
+                    const resp = await fetch(queryUrl);
+                    const json = await resp.json();
+                    clusterData[metric] = json.data?.result[0]?.values || [];
                 }
-            })
-        );
-        
+                return clusterData;
+            } catch (err) {
+                console.error(`Error processing cluster ${cluster.name}:`, err);
+                return { cluster: cluster.name, error: err.message };
+            }
+        }));
+
         res.json(results);
     } catch (err) {
         console.error('Multi-cluster metrics error:', err);
         res.status(500).json({ error: err.message });
     }
 });
+
+
 
 server.listen(PORT, () => {
     console.log(`Ceph Hub Backend running on port ${PORT}`);

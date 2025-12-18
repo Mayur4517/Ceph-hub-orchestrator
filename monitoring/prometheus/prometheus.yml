@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Dynamic Discovery from Ceph Hub Backend
+  - job_name: 'ceph-clusters'
+    scrape_interval: 15s
+    metrics_path: /metrics
+    http_sd_configs:
+      - url: 'http://host.docker.internal:4000/api/prometheus/targets'
+        refresh_interval: 30s
