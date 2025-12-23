@@ -1,3 +1,22 @@
 node_modules/
 */node_modules/
 dist/
+
+# Python virtual environments
+venv/
+env/
+ENV/
+*.pyc
+__pycache__/
+
+# Build outputs
+site/
+*.log
+
+# Environment files
+.env
+.env.local
+
+# Backup files
+*.backup
+*.bak
