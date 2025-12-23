@@ -92,6 +92,7 @@ class CephClient {
                 { username: this.username, password: this.password },
                 {
                     httpsAgent,
+                    timeout: 5000,
                     headers: {
                         'Content-Type': 'application/json',
                         'Accept': 'application/vnd.ceph.api.v1.0+json'
@@ -129,6 +130,7 @@ class CephClient {
                 method,
                 url: `https://${this.mgrIp}:8443${endpoint}`,
                 httpsAgent,
+                timeout: 5000, // Reduced to 5s to prevent hanging on offline clusters
                 headers: {
                     // Trim token to avoid invalid characters in header
                     'Authorization': this.token ? `Bearer ${String(this.token).trim()}` : undefined,
@@ -150,18 +152,19 @@ class CephClient {
                 } catch (unlinkErr) {
                     // File might not exist, ignore
                 }
-                
+
                 // Clear in-memory token
                 this.token = null;
-                
+
                 // Fetch fresh token
                 await this.getToken();
-                
+
                 // Retry request with new token
                 const config = {
                     method,
                     url: `https://${this.mgrIp}:8443${endpoint}`,
                     httpsAgent,
+                    timeout: 5000,
                     headers: {
                         'Authorization': `Bearer ${this.token}`,
                         'Accept': `application/vnd.ceph.api.v${this.getApiVersionForEndpoint(endpoint)}+json`

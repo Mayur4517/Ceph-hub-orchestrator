@@ -1,143 +1,274 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
     Box,
     Typography,
     Button,
     Paper,
-    Avatar,
-    Divider
+    TextField,
+    Alert,
+    CircularProgress,
+    InputAdornment,
+    IconButton
 } from '@mui/material';
 import {
-    Storage as DatabaseIcon,
-    VerifiedUser as ShieldCheckIcon,
-    ArrowForward as ArrowRightIcon,
-    ChevronRight as ChevronRightIcon,
-    AccessTime as ClockIcon
+    Visibility,
+    VisibilityOff
 } from '@mui/icons-material';
 
-const Login = ({ users, onLogin, onAdminLogin }) => {
+const Login = () => {
+    const [username, setUsername] = useState('');
+    const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
+    const [isLoading, setIsLoading] = useState(false);
+    const [error, setError] = useState('');
+    const navigate = useNavigate();
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setError('');
+        setIsLoading(true);
+
+        try {
+            const response = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || 'Login failed');
+            }
+
+            console.log('Login successful, saving token');
+            localStorage.setItem('ceph_hub_token', data.token);
+
+            // Redirect based on role
+            if (data.user && data.user.role === 'admin') {
+                console.log('Admin login, redirecting to /admin');
+                navigate('/admin');
+            } else {
+                console.log('Client login, redirecting to /client');
+                navigate('/client');
+            }
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
     return (
-        <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2 }}>
-            <Paper sx={{ p: 4, maxWidth: 450, width: '100%', borderRadius: 2 }}>
-                <Box sx={{ textAlign: 'center', mb: 4 }}>
+        <Box sx={{
+            minHeight: '100vh',
+            background: 'linear-gradient(135deg, #0a0e27 0%, #1a1625 50%, #2d1b2e 100%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            p: 2
+        }}>
+            <Paper
+                elevation={24}
+                sx={{
+                    maxWidth: 500,
+                    width: '100%',
+                    borderRadius: 4,
+                    overflow: 'hidden',
+                    background: 'linear-gradient(180deg, #1a1a2e 0%, #16213e 100%)',
+                    border: '1px solid rgba(255, 255, 255, 0.05)',
+                    boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+                }}
+            >
+                {/* Header with Logo */}
+                <Box sx={{
+                    background: 'linear-gradient(135deg, #2d2d44 0%, #1a1a2e 100%)',
+                    p: 5,
+                    textAlign: 'center',
+                    borderBottom: '1px solid rgba(255, 255, 255, 0.05)'
+                }}>
                     <Box
+                        component="img"
+                        src="/zoho-logo.png"
+                        alt="Zoho"
                         sx={{
-                            width: 56,
-                            height: 56,
-                            bgcolor: '#111827',
-                            borderRadius: 2,
-                            mx: 'auto',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            mb: 2,
-                            boxShadow: 2
+                            height: 45,
+                            mb: 3
+                        }}
+                    />
+                    <Typography
+                        variant="h4"
+                        fontWeight={700}
+                        sx={{
+                            background: 'linear-gradient(135deg, #d4af37 0%, #e6c86e 100%)',
+                            WebkitBackgroundClip: 'text',
+                            WebkitTextFillColor: 'transparent',
+                            letterSpacing: 1,
+                            mb: 1
                         }}
                     >
-                        <DatabaseIcon sx={{ color: 'white', fontSize: 28 }} />
-                    </Box>
-                    <Typography variant="h5" fontWeight={700} color="text.primary">
-                        Zoho Ceph Storage
+                        ZOHO Ceph Storage
                     </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                        Secure Enterprise Storage Console
+                    <Typography variant="body2" sx={{ color: 'rgba(255, 255, 255, 0.6)' }}>
+                        Enterprise Storage Management Platform
                     </Typography>
                 </Box>
 
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <Typography variant="caption" align="center" sx={{ color: 'text.disabled', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>
-                        Select Role
+                {/* Form */}
+                <Box component="form" onSubmit={handleSubmit} sx={{ p: 4.5 }}>
+                    <Typography
+                        variant="h6"
+                        color="white"
+                        gutterBottom
+                        sx={{
+                            mb: 3,
+                            fontWeight: 500,
+                            color: 'rgba(255, 255, 255, 0.9)'
+                        }}
+                    >
+                        Sign In to Your Account
                     </Typography>
+
+                    {error && (
+                        <Alert
+                            severity="error"
+                            sx={{
+                                mb: 3,
+                                bgcolor: 'rgba(211, 47, 47, 0.1)',
+                                borderLeft: '4px solid #d32f2f',
+                                '& .MuiAlert-icon': {
+                                    color: '#ff6b6b'
+                                }
+                            }}
+                        >
+                            {error}
+                        </Alert>
+                    )}
+
+                    <TextField
+                        label="Username"
+                        variant="outlined"
+                        fullWidth
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        disabled={isLoading}
+                        sx={{
+                            mb: 2.5,
+                            '& .MuiInputLabel-root': {
+                                color: 'rgba(255, 255, 255, 0.5)'
+                            },
+                            '& .MuiInputLabel-root.Mui-focused': {
+                                color: '#d4af37'
+                            },
+                            '& .MuiOutlinedInput-root': {
+                                color: 'white',
+                                bgcolor: 'rgba(255, 255, 255, 0.03)',
+                                '& fieldset': {
+                                    borderColor: 'rgba(255, 255, 255, 0.1)'
+                                },
+                                '&:hover fieldset': {
+                                    borderColor: 'rgba(212, 175, 55, 0.5)'
+                                },
+                                '&.Mui-focused fieldset': {
+                                    borderColor: '#d4af37',
+                                    borderWidth: 2
+                                }
+                            }
+                        }}
+                        autoFocus
+                        required
+                    />
+
+                    <TextField
+                        label="Password"
+                        variant="outlined"
+                        fullWidth
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        disabled={isLoading}
+                        sx={{
+                            mb: 3.5,
+                            '& .MuiInputLabel-root': {
+                                color: 'rgba(255, 255, 255, 0.5)'
+                            },
+                            '& .MuiInputLabel-root.Mui-focused': {
+                                color: '#d4af37'
+                            },
+                            '& .MuiOutlinedInput-root': {
+                                color: 'white',
+                                bgcolor: 'rgba(255, 255, 255, 0.03)',
+                                '& fieldset': {
+                                    borderColor: 'rgba(255, 255, 255, 0.1)'
+                                },
+                                '&:hover fieldset': {
+                                    borderColor: 'rgba(212, 175, 55, 0.5)'
+                                },
+                                '&.Mui-focused fieldset': {
+                                    borderColor: '#d4af37',
+                                    borderWidth: 2
+                                }
+                            }
+                        }}
+                        InputProps={{
+                            endAdornment: (
+                                <InputAdornment position="end">
+                                    <IconButton
+                                        onClick={() => setShowPassword(!showPassword)}
+                                        edge="end"
+                                        sx={{ color: 'rgba(255, 255, 255, 0.5)' }}
+                                    >
+                                        {showPassword ? <VisibilityOff /> : <Visibility />}
+                                    </IconButton>
+                                </InputAdornment>
+                            )
+                        }}
+                        required
+                    />
 
                     <Button
-                        onClick={onAdminLogin}
+                        type="submit"
+                        variant="contained"
+                        fullWidth
+                        size="large"
+                        disabled={isLoading}
                         sx={{
-                            p: 2,
-                            bgcolor: '#111827',
-                            color: 'white',
-                            borderRadius: 1,
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
+                            py: 1.5,
+                            fontSize: '1.05rem',
+                            fontWeight: 600,
+                            background: 'linear-gradient(135deg, #d4af37 0%, #e6c86e 50%, #d4af37 100%)',
+                            color: '#1a1a2e',
                             textTransform: 'none',
-                            '&:hover': { bgcolor: '#1F2937' }
+                            letterSpacing: 0.5,
+                            '&:hover': {
+                                background: 'linear-gradient(135deg, #c19b2d 0%, #d4af37 50%, #c19b2d 100%)',
+                                boxShadow: '0 6px 20px rgba(212, 175, 55, 0.4)'
+                            },
+                            '&:disabled': {
+                                background: 'rgba(212, 175, 55, 0.3)',
+                                color: 'rgba(255, 255, 255, 0.3)'
+                            },
+                            boxShadow: '0 4px 14px rgba(212, 175, 55, 0.3)',
+                            transition: 'all 0.3s'
                         }}
                     >
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                            <Box sx={{ p: 1, bgcolor: '#1F2937', borderRadius: 1, display: 'flex' }}>
-                                <ShieldCheckIcon sx={{ color: '#60A5FA', fontSize: 20 }} />
-                            </Box>
-                            <Box sx={{ textAlign: 'left' }}>
-                                <Typography variant="body2" fontWeight={600}>Super Administrator</Typography>
-                                <Typography variant="caption" sx={{ color: 'grey.400' }}>Manage Clusters & Users</Typography>
-                            </Box>
-                        </Box>
-                        <ArrowRightIcon sx={{ color: 'grey.500' }} />
+                        {isLoading ? <CircularProgress size={24} sx={{ color: '#1a1a2e' }} /> : 'Sign In'}
                     </Button>
 
-                    <Divider>
-                        <Typography variant="caption" sx={{ color: 'text.disabled', fontWeight: 600, textTransform: 'uppercase' }}>
-                            Client Accounts
-                        </Typography>
-                    </Divider>
-
-                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                        {users.map(u => (
-                            <Button
-                                key={u.id}
-                                onClick={() => onLogin(u)}
-                                variant="outlined"
-                                sx={{
-                                    p: 1.5,
-                                    borderColor: 'divider',
-                                    color: 'text.primary',
-                                    borderRadius: 1,
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    textTransform: 'none',
-                                    '&:hover': { borderColor: 'primary.main', bgcolor: 'transparent' }
-                                }}
-                            >
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                                    <Avatar
-                                        sx={{
-                                            width: 32,
-                                            height: 32,
-                                            bgcolor: 'grey.100',
-                                            color: 'text.secondary',
-                                            fontSize: '0.75rem',
-                                            fontWeight: 700,
-                                            border: '1px solid',
-                                            borderColor: 'divider'
-                                        }}
-                                    >
-                                        {u.name.substring(0, 2).toUpperCase()}
-                                    </Avatar>
-                                    <Box sx={{ textAlign: 'left' }}>
-                                        <Typography variant="body2" fontWeight={500}>{u.name}</Typography>
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                                            {u.clusterId ? (
-                                                <Typography variant="caption" color="success.main" fontWeight={500}>Active</Typography>
-                                            ) : (
-                                                <Typography variant="caption" color="warning.main" fontWeight={500}>Pending</Typography>
-                                            )}
-                                        </Box>
-                                    </Box>
-                                </Box>
-                                {u.clusterId ? (
-                                    <ChevronRightIcon sx={{ color: 'text.disabled' }} />
-                                ) : (
-                                    <ClockIcon sx={{ color: 'warning.main', fontSize: 16 }} />
-                                )}
-                            </Button>
-                        ))}
-                    </Box>
+                    <Typography
+                        variant="caption"
+                        align="center"
+                        sx={{
+                            display: 'block',
+                            mt: 4,
+                            color: 'rgba(255, 255, 255, 0.3)',
+                            fontSize: '0.75rem'
+                        }}
+                    >
+                        © 2024 Zoho Ceph Storage. All rights reserved.
+                    </Typography>
                 </Box>
-
-                <Typography variant="caption" align="center" sx={{ display: 'block', mt: 4, color: 'text.disabled' }}>
-                    &copy; 2024 Zoho Corporation Pvt. Ltd.
-                </Typography>
             </Paper>
         </Box>
     );

@@ -14,5 +14,9 @@
   {
     "username": "test",
     "passwordHash": "$2b$10$HdKF8ONq6ctxsXa7GVzYCOJcc//pK/ZByXpoLWnAzs.TJOJUxfW0m"
+  },
+  {
+    "username": "admin2",
+    "passwordHash": "$2b$10$fqGxEWRseneTnREX0/PqX.lpGeMlt50V4JiRbvOCHnnjPqcWaLMAe"
   }
 ]

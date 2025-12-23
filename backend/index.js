@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const fs = require('fs').promises;
@@ -14,6 +15,13 @@ const pty = require('node-pty');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
+process.on('uncaughtException', (err) => {
+    console.error('UNCAUGHT EXCEPTION:', err);
+});
+process.on('unhandledRejection', (reason, p) => {
+    console.error('UNHANDLED REJECTION:', reason);
+});
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -28,7 +36,7 @@ const PORT = process.env.PORT || 4000;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
 const INVENTORY_FILE = '/root/.ceph-hub-inventory';
 const CREDENTIALS_FILE = '/root/.ceph-hub-credentials';
-const SCRIPT_DIR = "/root/ceph-hub/scripts";
+const SCRIPT_DIR = path.resolve(__dirname, '../scripts');
 
 // Users storage (file-backed)
 const USERS_DIR = path.resolve(__dirname, 'data');
@@ -55,8 +63,51 @@ async function writeUsers(users) {
     }
 }
 
+// Logging middleware
+app.use((req, res, next) => {
+    console.log(`[REQUEST] ${req.method} ${req.url}`);
+    next();
+});
+
 app.use(cors());
+// app.use(express.json()); // Moved below Grafana proxy to avoid body consumption
+
+// CRITICAL: Proxy Grafana requests BEFORE static file serving
+console.log('[BACKEND] Setting up Grafana proxy at /grafana -> http://127.0.0.1:3001');
+
+const grafanaProxy = createProxyMiddleware({
+    target: 'http://127.0.0.1:3001',
+    changeOrigin: true,
+    ws: true,
+    timeout: 30000,
+    // Express strips /grafana when mounted at /grafana, so we need to add it back
+    pathRewrite: (path, req) => {
+        const newPath = '/grafana' + path;
+        console.log(`[GRAFANA PROXY] Rewriting ${path} -> ${newPath}`);
+        return newPath;
+    },
+    onProxyReq: (proxyReq, req, res) => {
+        console.log(`[GRAFANA PROXY] ${req.method} ${req.originalUrl} -> ${proxyReq.path}`);
+    },
+    onProxyRes: (proxyRes, req, res) => {
+        console.log(`[GRAFANA PROXY] Response ${proxyRes.statusCode} for ${req.originalUrl}`);
+    },
+    onError: (err, req, res) => {
+        console.error('[GRAFANA PROXY ERROR]:', err.code || err.message);
+        if (!res.headersSent) {
+            res.status(502).json({ error: 'Grafana proxy error', details: err.message });
+        }
+    }
+});
+
+app.use('/grafana', grafanaProxy);
+
+// Use express.json() AFTER proxy, so proxy receives raw stream for /grafana
 app.use(express.json());
+
+// Mount client storage routes
+const clientStorageRoutes = require('./routes/client-storage');
+app.use('/api/client', requireAuth, clientStorageRoutes);
 
 // Simple token-based auth for dangerous endpoints (development)
 // Set BEARER_TOKEN env var to enable. If not set, endpoints are open (dev convenience).
@@ -70,52 +121,96 @@ function ensureAuth(req, res, next) {
     return next();
 }
 
-// Determine frontend static path (optional). Try a few likely locations from the monorepo.
-let frontendPath = null;
-const candidateDirs = [
-    path.resolve(__dirname, '..', 'frontend', 'dist'),
-    path.resolve(__dirname, '..', 'frontend', 'dist'),
-    path.resolve(__dirname, '..', 'frontend', 'dist'),
-    path.resolve(__dirname, '..', 'frontend', 'dist'),
-];
+// JWT Authentication Middleware
+async function requireAuth(req, res, next) {
+    const auth = req.get('authorization') || '';
+    if (!auth.startsWith('Bearer ')) {
+        return res.status(401).json({ error: 'Authentication required' });
+    }
 
-for (const dir of candidateDirs) {
+    const token = auth.slice('Bearer '.length).trim();
+
     try {
-        const stat = fsSync.statSync(dir);
-        if (stat.isFile()) {
-            // If the candidate is a file (index.html) use its directory
-            frontendPath = path.dirname(dir);
-            break;
+        const decoded = jwt.verify(token, JWT_SECRET);
+
+        // Load user from database
+        const result = await pool.query('SELECT * FROM tenants WHERE id = $1', [decoded.username]);
+        const user = result.rows[0];
+
+        if (!user) {
+            return res.status(401).json({ error: 'User not found' });
         }
-        if (stat.isDirectory()) {
-            frontendPath = dir;
-            break;
-        }
-    } catch (e) {
-        // Not found, try next
+
+        req.currentUser = user;
+        next();
+    } catch (err) {
+        return res.status(401).json({ error: 'Invalid or expired token' });
     }
 }
 
-if (frontendPath) {
-    app.use(express.static(frontendPath));
-    console.log('Serving frontend from', frontendPath);
-} else {
-    console.warn('Frontend assets not found; running in API-only mode');
+// Admin-only Middleware
+async function requireAdmin(req, res, next) {
+    const auth = req.get('authorization') || '';
+    if (!auth.startsWith('Bearer ')) {
+        return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    const token = auth.slice('Bearer '.length).trim();
+
+    try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+
+        // Load user from database
+        const result = await pool.query('SELECT * FROM tenants WHERE id = $1', [decoded.username]);
+        const user = result.rows[0];
+
+        if (!user) {
+            return res.status(401).json({ error: 'User not found' });
+        }
+
+        if (user.role !== 'admin') {
+            return res.status(403).json({ error: 'Admin access required' });
+        }
+
+        req.currentUser = user;
+        next();
+    } catch (err) {
+        return res.status(401).json({ error: 'Invalid or expired token' });
+    }
 }
 
-// Serve client application
+// Serve admin frontend from /frontend/dist
+const frontendPath = path.resolve(__dirname, '../frontend/dist');
+if (fsSync.existsSync(frontendPath)) {
+    app.use(express.static(frontendPath));
+    console.log('[Backend] Serving admin frontend from:', frontendPath);
+} else {
+    console.warn('[Backend] Admin frontend not found at:', frontendPath);
+}
+
+// Serve client application at /client
 const clientPath = path.resolve(__dirname, '../client-frontend/dist');
 if (fsSync.existsSync(clientPath)) {
-    app.use('/client', express.static(clientPath));
-    console.log('Serving client application from', clientPath);
+    app.use('/client', express.static(clientPath, {
+        setHeaders: (res, path) => {
+            if (path.endsWith('.html')) {
+                res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+                res.setHeader('Pragma', 'no-cache');
+                res.setHeader('Expires', '0');
+            }
+        }
+    }));
 
     // Client SPA fallback
     app.get('/client/*', (req, res) => {
         res.sendFile(path.join(clientPath, 'index.html'));
     });
+
+    console.log('[Backend] Serving client application from:', clientPath);
 } else {
-    console.warn('Client application not found at', clientPath);
+    console.warn('[Backend] Client application not found at:', clientPath);
 }
+
 
 const { Pool } = require('pg');
 
@@ -258,7 +353,7 @@ app.get('/api/prometheus/targets', async (req, res) => {
 });
 
 // 0. Admin: List Tenants
-app.get('/api/admin/tenants', async (req, res) => {
+app.get('/api/admin/tenants', requireAdmin, async (req, res) => {
     try {
         const result = await pool.query(`
             SELECT t.*, c.name as cluster_name 
@@ -273,7 +368,7 @@ app.get('/api/admin/tenants', async (req, res) => {
 });
 
 // 0.1 Admin: Assign Cluster
-app.put('/api/admin/tenants/:id/assign-cluster', async (req, res) => {
+app.put('/api/admin/tenants/:id/assign-cluster', requireAdmin, async (req, res) => {
     const { id } = req.params;
     const { cluster_id } = req.body;
 
@@ -291,11 +386,114 @@ app.put('/api/admin/tenants/:id/assign-cluster', async (req, res) => {
     }
 });
 
+// 0.2 Admin: Create New User
+app.post('/api/admin/users', requireAdmin, async (req, res) => {
+    const { username, name, email, password, role, assigned_cluster_id } = req.body;
+
+    if (!username || !name || !password) {
+        return res.status(400).json({ error: 'Username, name, and password are required' });
+    }
+
+    try {
+        // Check if user already exists
+        const existing = await pool.query('SELECT id FROM tenants WHERE id = $1', [username]);
+        if (existing.rows.length > 0) {
+            return res.status(409).json({ error: 'User already exists' });
+        }
+
+        // Hash password
+        const passwordHash = bcrypt.hashSync(password, 10);
+
+        // Insert user
+        await pool.query(
+            `INSERT INTO tenants (id, name, email, role, password_hash, assigned_cluster_id)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [username, name, email || `${username}@ceph-hub.local`, role || 'client', passwordHash, assigned_cluster_id || null]
+        );
+
+        res.status(201).json({ message: 'User created successfully', username });
+    } catch (err) {
+        console.error('Create user error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // 1. List Clusters
 app.get('/api/clusters', async (req, res) => {
     const clusters = await getInventory();
     res.json(clusters);
 });
+
+// 1.5 Get Current User's Assigned Cluster
+app.get('/api/users/me/cluster', requireAuth, async (req, res) => {
+    try {
+        const user = req.currentUser;
+
+        // If user has no assigned cluster, return null
+        if (!user.assigned_cluster_id) {
+            return res.json({ cluster: null });
+        }
+
+        // Fetch cluster overview using CephClient
+        try {
+            const client = new CephClient(user.assigned_cluster_id);
+            const overview = await client.getOverview();
+
+            // Format the cluster data similar to how App.jsx does it
+            const totalBytes = overview.health?.df?.stats?.total_bytes || 0;
+            const usedBytes = overview.health?.df?.stats?.total_used_bytes || 0;
+            const usagePercent = totalBytes > 0 ? ((usedBytes / totalBytes) * 100).toFixed(0) : 0;
+
+            let status = 'Offline';
+            const healthStatus = overview.health?.health?.status;
+            if (healthStatus === 'HEALTH_OK') status = 'Healthy';
+            else if (healthStatus === 'HEALTH_WARN') status = 'Warning';
+            else if (healthStatus === 'HEALTH_ERR') status = 'Error';
+
+            const cluster = {
+                id: overview.cluster_name || user.assigned_cluster_id,
+                name: overview.cluster_name || user.assigned_cluster_id,
+                status,
+                capacity: formatBytes(totalBytes),
+                used: usagePercent + '%',
+                rawCapacity: totalBytes,
+                rawUsed: usedBytes,
+                osds: overview.osds || [],
+                pools: overview.pools || [],
+                hosts: overview.hosts || [],
+                health: overview.health || {},
+                rgw_endpoint_url: `http://${overview.hosts?.[0]?.addr || 'localhost'}:8000`
+            };
+
+            res.json({ cluster });
+        } catch (err) {
+            console.error(`Error fetching cluster ${user.assigned_cluster_id}:`, err.message);
+            // Return partial cluster info if fetch fails
+            res.json({
+                cluster: {
+                    id: user.assigned_cluster_id,
+                    name: user.assigned_cluster_id,
+                    status: 'Unreachable',
+                    error: err.message
+                }
+            });
+        }
+    } catch (err) {
+        console.error('Error in /api/users/me/cluster:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Helper function to format bytes
+function formatBytes(bytes, decimals = 2) {
+    if (!bytes) return '0 B';
+    const k = 1024;
+    const dm = decimals < 0 ? 0 : decimals;
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+}
+
 
 // 2. Get Cluster Overview
 app.get('/api/clusters/:name/overview', async (req, res) => {
@@ -1074,12 +1272,80 @@ app.post('/api/auth/register', async (req, res) => {
     }
 });
 
+// Auth: Verify Token (Persistence)
+app.get('/api/auth/verify', requireAuth, async (req, res) => {
+    console.log('[BACKEND] /api/auth/verify called by:', req.currentUser?.id);
+    try {
+        const username = req.currentUser.id; // From JWT middleware
+
+        // Check database
+        const dbResult = await pool.query('SELECT * FROM tenants WHERE id = $1', [username]);
+        if (dbResult.rows.length > 0) {
+            const user = dbResult.rows[0];
+            return res.json({
+                user: {
+                    id: user.id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                    assigned_cluster_id: user.assigned_cluster_id
+                }
+            });
+        }
+
+        // Check legacy file users
+        const users = await readUsers();
+        const user = users.find(u => u.username === username);
+        if (user) {
+            return res.json({
+                user: {
+                    username,
+                    role: user.role || 'client'
+                }
+            });
+        }
+
+        res.status(404).json({ error: 'User not found' });
+    } catch (err) {
+        console.error('Verify error:', err);
+        res.status(500).json({ error: 'Verification failed' });
+    }
+});
+
 // Auth: Login - returns JWT and triggers cluster token refresh using supplied credentials
 app.post('/api/auth/login', async (req, res) => {
     try {
         const { username, password } = req.body || {};
+        console.log(`[LOGIN DEBUG] Attempt for user: ${username}`); // DEBUG: Trace login
         if (!username || !password) return res.status(400).json({ error: 'username and password required' });
 
+        // Check database first (new auth system)
+        const dbResult = await pool.query('SELECT * FROM tenants WHERE id = $1', [username]);
+        console.log(`[LOGIN DEBUG] DB Search Result Length: ${dbResult.rows.length}`); // DEBUG: Trace DB result
+        if (dbResult.rows.length > 0) {
+            const user = dbResult.rows[0];
+
+            // Check if user has password_hash set
+            if (user.password_hash) {
+                const ok = bcrypt.compareSync(password, user.password_hash);
+                if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+
+                const token = jwt.sign({ username: user.id }, JWT_SECRET, { expiresIn: '8h' });
+
+                return res.json({
+                    token,
+                    user: {
+                        id: user.id,
+                        name: user.name,
+                        email: user.email,
+                        role: user.role,
+                        assigned_cluster_id: user.assigned_cluster_id
+                    }
+                });
+            }
+        }
+
+        // Fallback to file-based users (legacy - will be removed)
         const users = await readUsers();
         const user = users.find(u => u.username === username);
         if (!user) return res.status(401).json({ error: 'Invalid credentials' });
@@ -1093,7 +1359,7 @@ app.post('/api/auth/login', async (req, res) => {
         // Run in background but wait for results before returning so user knows status
         const refreshResults = await refreshClusterTokensForAll();
 
-        res.json({ token, refresh: refreshResults });
+        res.json({ token, refresh: refreshResults, user: { username, role: user.role || 'client' } });
     } catch (err) {
         console.error('Login error:', err.message);
         res.status(500).json({ error: err.message });

@@ -9,11 +9,15 @@ import {
     Box,
     Typography,
     Alert,
-    Slider,
+
     ToggleButton,
     ToggleButtonGroup,
     IconButton,
-    LinearProgress
+    LinearProgress,
+    Select,
+    MenuItem,
+    FormControl,
+    InputLabel
 } from '@mui/material';
 import { Close as CloseIcon, Refresh as RefreshIcon } from '@mui/icons-material';
 
@@ -27,96 +31,152 @@ const ProvisionModal = ({ isOpen, onClose, type, onProvision, user }) => {
         username: '',
         password: '',
         sshKey: '',
-        protocol: 'rbd',
+        protocol: 'nvme',
+        node_type: 'client',
+        pool: '',
+        client_node_id: '',
+        fs_name: 'cephfs'
     });
     const [logs, setLogs] = useState([]);
+    const [pools, setPools] = useState([]);
+    const [clientNodes, setClientNodes] = useState([]);
+    const [loading, setLoading] = useState(false);
     const logsInterval = useRef(null);
 
     useEffect(() => {
         if (isOpen) {
             setStep(1);
-            setFormData({ name: '', size: 100, host: '', ip: '', username: '', password: '', sshKey: '', protocol: 'rbd' });
+            setFormData({
+                name: '',
+                size: 100,
+                host: '',
+                ip: '',
+                username: '',
+                password: '',
+                sshKey: '',
+                protocol: 'nvme',
+                pool: '',
+                client_node_id: '',
+                fs_name: 'cephfs'
+            });
             setLogs([]);
+
+            // Load pools and client nodes for block/cephfs storage
+            if (type === 'block') {
+                loadPools();
+                loadClientNodes();
+            } else if (type === 'cephfs') {
+                loadClientNodes();
+            }
         }
         return () => {
             if (logsInterval.current) clearInterval(logsInterval.current);
         };
-    }, [isOpen]);
+    }, [isOpen, type]);
+
+    const loadPools = async () => {
+        try {
+            const token = localStorage.getItem('ceph_hub_token');
+            const res = await fetch('/api/client/rbd/pools', {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setPools(data);
+                if (data.length > 0) {
+                    if (data.length > 0) { setFormData(prev => ({ ...prev, pool: data[0] })); }
+                }
+            }
+        } catch (err) {
+            console.error('Failed to load pools:', err);
+        }
+    };
+
+    const loadClientNodes = async () => {
+        try {
+            const token = localStorage.getItem('ceph_hub_token');
+            const res = await fetch('/api/client/nodes', {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setClientNodes(data);
+            }
+        } catch (err) {
+            console.error('Failed to load client nodes:', err);
+        }
+    };
 
     const getTitle = () => {
         switch (type) {
             case 'block': return 'Create Block Volume';
-            case 'object': return 'Create S3 Bucket';
-            case 'cephfs': return 'Create File System';
-            case 'node': return 'Register Compute Node';
+            case 'object': return 'Create S3 User';
+            case 'cephfs': return 'Create File System Share';
+            case 'node': return 'Register Client Machine';
             default: return 'Create Resource';
         }
     };
 
     const handleCreate = async () => {
         setStep(3);
-        const steps = [];
+        setLogs([]);
 
-        if (type === 'node') {
-            // ... existing node logic (simulation for now) ...
-            steps.push(`Connecting to ${formData.ip}...`);
-            steps.push(`Authenticating as user '${formData.username}'...`);
-            steps.push("Verifying sudo privileges...");
-            steps.push("Installing Ceph common packages...");
-            steps.push("Configuring keyring...");
-            steps.push("Node registered successfully.");
+        try {
+            const token = localStorage.getItem('ceph_hub_token');
 
-            // Simulate delay for node
-            let currentLog = 0;
-            logsInterval.current = setInterval(() => {
-                if (currentLog >= steps.length) {
-                    clearInterval(logsInterval.current);
-                    setTimeout(() => {
-                        onProvision({ ...formData, id: Math.random().toString(36).substr(2, 9), status: 'Online' });
-                        onClose();
-                    }, 800);
-                } else {
-                    setLogs(prev => [...prev, steps[currentLog]]);
-                    currentLog++;
-                }
-            }, 600);
-            return;
-        }
+            if (type === 'node') {
+                // Register client node
+                setLogs(prev => [...prev, `Connecting to ${formData.ip}...`]);
 
-        // Real API call for Block Volumes
-        if (type === 'block') {
-            steps.push("Initializing volume creation...");
-            setLogs(prev => [...prev, "Initializing volume creation..."]);
-
-            try {
-                const token = localStorage.getItem('token');
-                // We need to get the user ID from somewhere, assuming it's stored or passed
-                // For now, we'll rely on the backend to handle auth or pass a header if needed
-                // But ClientConsole passes 'user' prop, we might need to pass it down here or use context
-                // Let's assume we can get it from localStorage or context. 
-                // Since we don't have user context here easily without prop drilling, 
-                // we'll assume the parent component handles the actual API call? 
-                // No, onProvision expects the result item.
-
-                // Let's make the API call here.
-                // We need the user ID for the header 'x-user-id' as per current backend implementation
-                // We'll try to get it from localStorage if available, or we might need to update props.
-                // For now, let's assume 'test-user-id' or similar if not found, but better to fix props.
-
-                // Actually, let's update the component to accept 'user' prop or similar.
-                // But for now, let's just fetch.
-
-                setLogs(prev => [...prev, `Requesting allocation (${formData.size} GB)...`]);
-
-                const res = await fetch('/api/volumes', {
+                const res = await fetch('/api/client/nodes/register', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'x-user-id': user?.id || localStorage.getItem('userId')
+                        'Authorization': `Bearer ${token}`
                     },
                     body: JSON.stringify({
+                        ip_address: formData.ip,
+                        ssh_user: formData.username,
+                        ssh_password: formData.password,
+                        node_type: formData.node_type
+                    })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.error || 'Registration failed');
+                }
+
+                const node = await res.json();
+                setLogs(prev => [...prev, 'SSH connection verified']);
+                setLogs(prev => [...prev, `Retrieved NQN: ${node.nqn?.substring(0, 40)}...`]);
+                setLogs(prev => [...prev, 'Node registered successfully']);
+
+                setTimeout(() => {
+                    onProvision(node);
+                    onClose();
+                }, 1000);
+
+            } else if (type === 'block') {
+                // Create RBD image
+                if (!formData.client_node_id) {
+                    throw new Error('Please select a client node first');
+                }
+
+                setLogs(prev => [...prev, `Creating ${formData.size}GB RBD image...`]);
+
+                const res = await fetch('/api/client/rbd/images', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        poolName: formData.pool,
                         name: formData.name,
-                        size: formData.size
+                        size: formData.size.toString(),
+                        client_node_id: formData.client_node_id,
+                        protocol: formData.protocol || 'nvme'
                     })
                 });
 
@@ -125,40 +185,80 @@ const ProvisionModal = ({ isOpen, onClose, type, onProvision, user }) => {
                     throw new Error(err.error || 'Creation failed');
                 }
 
-                const newVolume = await res.json();
-
-                setLogs(prev => [...prev, "Volume created successfully on Ceph cluster."]);
-                setLogs(prev => [...prev, "Database record updated."]);
+                const image = await res.json();
+                setLogs(prev => [...prev, 'RBD image created']);
+                setLogs(prev => [...prev, 'Exported via NVMe-oF']);
+                setLogs(prev => [...prev, `Subsystem NQN: ${image.subsystem_nqn?.substring(0, 40)}...`]);
 
                 setTimeout(() => {
-                    onProvision(newVolume);
+                    onProvision({ ...image, protocol: 'nvme', status: 'Ready' });
                     onClose();
                 }, 1000);
 
-            } catch (err) {
-                setLogs(prev => [...prev, `Error: ${err.message}`]);
-                // Keep modal open to show error
-            }
-        } else {
-            // Fallback for other types (object, fs) - keep simulation
-            steps.push("Initializing resource...");
-            steps.push(`Allocating capacity (${formData.size || 'Standard'} GB)...`);
-            steps.push("Updating CRUSH map...");
-            steps.push("Resource created successfully.");
+            } else if (type === 'object') {
+                // Create S3 user
+                setLogs(prev => [...prev, `Creating S3 user: ${formData.name}...`]);
 
-            let currentLog = 0;
-            logsInterval.current = setInterval(() => {
-                if (currentLog >= steps.length) {
-                    clearInterval(logsInterval.current);
-                    setTimeout(() => {
-                        onProvision({ ...formData, id: Math.random().toString(36).substr(2, 9), status: 'Ready' });
-                        onClose();
-                    }, 800);
-                } else {
-                    setLogs(prev => [...prev, steps[currentLog]]);
-                    currentLog++;
+                const res = await fetch('/api/client/rgw/users', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        username: formData.name
+                    })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.error || 'Creation failed');
                 }
-            }, 600);
+
+                const s3User = await res.json();
+                setLogs(prev => [...prev, 'S3 user created']);
+                setLogs(prev => [...prev, `Access Key: ${s3User.access_key}`]);
+                setLogs(prev => [...prev, `Endpoint: ${s3User.endpoint_url}`]);
+
+                setTimeout(() => {
+                    onProvision({ ...s3User, name: formData.name, status: 'Ready' });
+                    onClose();
+                }, 1000);
+
+            } else if (type === 'cephfs') {
+                // Create CephFS subvolume
+                setLogs(prev => [...prev, `Creating CephFS subvolume: ${formData.name}...`]);
+
+                const res = await fetch('/api/client/cephfs/subvolumes', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        name: formData.name,
+                        fs_name: formData.fs_name
+                    })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.error || 'Creation failed');
+                }
+
+                const subvol = await res.json();
+                setLogs(prev => [...prev, 'Subvolume created']);
+                setLogs(prev => [...prev, `Path: ${subvol.subvolume_path}`]);
+                setLogs(prev => [...prev, `Client ID: ${subvol.client_id}`]);
+
+                setTimeout(() => {
+                    onProvision({ ...subvol, name: formData.name, status: 'Ready' });
+                    onClose();
+                }, 1000);
+            }
+
+        } catch (err) {
+            setLogs(prev => [...prev, `Error: ${err.message}`]);
         }
     };
 
@@ -175,11 +275,20 @@ const ProvisionModal = ({ isOpen, onClose, type, onProvision, user }) => {
                         {type === 'node' ? (
                             <>
                                 <Alert severity="info" sx={{ mb: 1 }}>
-                                    The provided user must be a <strong>sudo user</strong>. We will use the password to elevate privileges for installing drivers.
+                                    Provide SSH credentials for the client machine. The user must have sudo privileges.
                                 </Alert>
-                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                                    <strong>Note:</strong> If you are using Native RBD with QEMU/KVM, please register the host (Hypervisor), not the guest VM.
-                                </Typography>
+
+                                <FormControl fullWidth size="small" sx={{ mb: 2 }}>
+                                    <InputLabel>Node Type *</InputLabel>
+                                    <Select
+                                        value={formData.node_type}
+                                        onChange={e => setFormData({ ...formData, node_type: e.target.value })}
+                                        label="Node Type *"
+                                    >
+                                        <MenuItem value="client">Client Node (NVMe/TCP)</MenuItem>
+                                        <MenuItem value="hypervisor">Hypervisor (libvirt)</MenuItem>
+                                    </Select>
+                                </FormControl>
 
                                 <Box>
                                     <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>IP Address *</Typography>
@@ -193,7 +302,7 @@ const ProvisionModal = ({ isOpen, onClose, type, onProvision, user }) => {
                                     <Box sx={{ flex: 1 }}>
                                         <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>Username *</Typography>
                                         <TextField
-                                            fullWidth size="small" placeholder="e.g. admin"
+                                            fullWidth size="small" placeholder="root"
                                             value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })}
                                         />
                                     </Box>
@@ -205,59 +314,111 @@ const ProvisionModal = ({ isOpen, onClose, type, onProvision, user }) => {
                                         />
                                     </Box>
                                 </Box>
+                            </>
+                        ) : type === 'block' ? (
+                            <>
+                                {clientNodes.length === 0 && (
+                                    <Alert severity="warning" sx={{ mb: 1 }}>
+                                        Please register a client machine first in the "Compute Nodes" tab.
+                                    </Alert>
+                                )}
+
+                                <FormControl fullWidth size="small">
+                                    <InputLabel>Protocol *</InputLabel>
+                                    <Select
+                                        value={formData.protocol}
+                                        onChange={e => setFormData({ ...formData, protocol: e.target.value })}
+                                        label="Protocol *"
+                                    >
+                                        <MenuItem value="nvme">NVMe/TCP (Direct Access)</MenuItem>
+                                        <MenuItem value="native_rbd">Native RBD (Hypervisor/libvirt)</MenuItem>
+                                    </Select>
+                                </FormControl>
+
+                                <FormControl fullWidth size="small">
+                                    <InputLabel>{formData.protocol === 'native_rbd' ? 'Hypervisor Node *' : 'Client Node *'}</InputLabel>
+                                    <Select
+                                        value={formData.client_node_id}
+                                        onChange={e => setFormData({ ...formData, client_node_id: e.target.value })}
+                                        label={formData.protocol === 'native_rbd' ? 'Hypervisor Node *' : 'Client Node *'}
+                                    >
+                                        {clientNodes.filter(node => formData.protocol === 'native_rbd' ? node.has_libvirt : true).map(node => (
+                                            <MenuItem key={node.id} value={node.id}>
+                                                {node.ip_address} ({node.ssh_user})
+                                            </MenuItem>
+                                        ))}
+                                    </Select>
+                                </FormControl>
+
+                                <FormControl fullWidth size="small">
+                                    <InputLabel>Storage Pool *</InputLabel>
+                                    <Select
+                                        value={formData.pool}
+                                        onChange={e => setFormData({ ...formData, pool: e.target.value })}
+                                        label="Storage Pool *"
+                                    >
+                                        {pools.map(pool => (
+                                            <MenuItem key={pool} value={pool}>{pool}</MenuItem>
+                                        ))}
+                                    </Select>
+                                </FormControl>
 
                                 <Box>
-                                    <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>Hostname (Optional)</Typography>
+                                    <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>Image Name *</Typography>
                                     <TextField
-                                        fullWidth size="small" placeholder="Auto-detect if empty"
-                                        value={formData.host} onChange={e => setFormData({ ...formData, host: e.target.value })}
-                                    />
-                                </Box>
-                            </>
-                        ) : (
-                            <>
-                                <Box>
-                                    <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>Name</Typography>
-                                    <TextField
-                                        fullWidth size="small" placeholder="resource-name"
+                                        fullWidth size="small" placeholder="my-disk"
                                         value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })}
                                     />
                                 </Box>
 
-                                {type === 'block' && (
-                                    <>
-                                        <Box>
-                                            <Typography variant="caption" fontWeight={600} sx={{ mb: 1, display: 'block' }}>Protocol</Typography>
-                                            <ToggleButtonGroup
-                                                value={formData.protocol}
-                                                exclusive
-                                                onChange={(e, newProto) => newProto && setFormData({ ...formData, protocol: newProto })}
-                                                fullWidth
-                                                size="small"
-                                            >
-                                                <ToggleButton value="rbd">RBD</ToggleButton>
-                                                <ToggleButton value="nvme">NVMe</ToggleButton>
-                                                <ToggleButton value="iscsi">iSCSI</ToggleButton>
-                                            </ToggleButtonGroup>
-                                        </Box>
-                                        <Box>
-                                            <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>Size (GB)</Typography>
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                                                <Slider
-                                                    value={formData.size}
-                                                    min={10} max={2000}
-                                                    onChange={(e, v) => setFormData({ ...formData, size: v })}
-                                                    sx={{ flex: 1 }}
-                                                />
-                                                <Box sx={{ border: '1px solid', borderColor: 'divider', px: 1, py: 0.5, borderRadius: 1, minWidth: 80, textAlign: 'center' }}>
-                                                    <Typography variant="body2" fontFamily="monospace">{formData.size} GB</Typography>
-                                                </Box>
-                                            </Box>
-                                        </Box>
-                                    </>
-                                )}
+                                <Box>
+                                    <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>Size (GB) *</Typography>
+                                    <TextField
+                                        fullWidth
+                                        size="small"
+                                        type="number"
+                                        placeholder="Enter size in GB"
+                                        value={formData.size}
+                                        onChange={(e) => {
+                                            const val = parseInt(e.target.value) || 0;
+                                            setFormData({ ...formData, size: val });
+                                        }}
+                                        inputProps={{ min: 1, max: 10000 }}
+                                        helperText="Enter the size in GB (e.g., 100 for 100GB)"
+                                    />
+                                </Box>
                             </>
-                        )}
+                        ) : type === 'object' ? (
+                            <>
+                                <Box>
+                                    <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>S3 Username *</Typography>
+                                    <TextField
+                                        fullWidth size="small" placeholder="my-s3-user"
+                                        value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })}
+                                    />
+                                </Box>
+                                <Alert severity="info">
+                                    Access credentials will be displayed after creation. Save them securely.
+                                </Alert>
+                            </>
+                        ) : type === 'cephfs' ? (
+                            <>
+                                <Box>
+                                    <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>Share Name *</Typography>
+                                    <TextField
+                                        fullWidth size="small" placeholder="my-share"
+                                        value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })}
+                                    />
+                                </Box>
+                                <Box>
+                                    <Typography variant="caption" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>Filesystem Name</Typography>
+                                    <TextField
+                                        fullWidth size="small" placeholder="cephfs"
+                                        value={formData.fs_name} onChange={e => setFormData({ ...formData, fs_name: e.target.value })}
+                                    />
+                                </Box>
+                            </>
+                        ) : null}
                     </Box>
                 )}
 
@@ -270,9 +431,11 @@ const ProvisionModal = ({ isOpen, onClose, type, onProvision, user }) => {
                                 <span>{log}</span>
                             </Box>
                         ))}
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'primary.main', mt: 2, animation: 'pulse 2s infinite' }}>
-                            <RefreshIcon sx={{ fontSize: 14, animation: 'spin 1s linear infinite' }} /> Processing...
-                        </Box>
+                        {!logs.some(l => l.includes('Error:')) && (
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'primary.main', mt: 2, animation: 'pulse 2s infinite' }}>
+                                <RefreshIcon sx={{ fontSize: 14, animation: 'spin 1s linear infinite' }} /> Processing...
+                            </Box>
+                        )}
                     </Box>
                 )}
             </DialogContent>
@@ -281,8 +444,13 @@ const ProvisionModal = ({ isOpen, onClose, type, onProvision, user }) => {
                 {step === 1 && (
                     <>
                         <Button onClick={onClose} color="inherit">Cancel</Button>
-                        <Button onClick={handleCreate} variant="contained" disableElevation>
-                            {type === 'node' ? 'Register Node' : 'Create'}
+                        <Button
+                            onClick={handleCreate}
+                            variant="contained"
+                            disableElevation
+                            disabled={type === 'node' ? (!formData.ip || !formData.username || !formData.password) : (type === 'block' ? (!formData.client_node_id || !formData.name || !formData.pool) : !formData.name)}
+                        >
+                            {type === 'node' ? 'Register' : 'Create'}
                         </Button>
                     </>
                 )}

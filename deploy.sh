@@ -12,11 +12,15 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
+# Detect Directory
+SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
+REPO_ROOT="$SCRIPT_DIR"
+
 # Configuration
-BACKEND_DIR="/root/ceph-hub/backend"
-FRONTEND_DIR="/root/ceph-hub/frontend"
-CLIENT_FRONTEND_DIR="/root/ceph-hub/client-frontend"
-LOG_FILE="/tmp/backend.log"
+BACKEND_DIR="$REPO_ROOT/backend"
+FRONTEND_DIR="$REPO_ROOT/frontend"
+CLIENT_FRONTEND_DIR="$REPO_ROOT/client-frontend"
+LOG_FILE="/var/log/ceph-hub/backend.log"
 PID_FILE="/tmp/ceph-hub-backend.pid"
 
 # Helper functions

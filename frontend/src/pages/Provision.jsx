@@ -1,25 +1,28 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Box, 
-  Typography, 
-  Button, 
-  TextField, 
-  Checkbox, 
-  FormControlLabel, 
-  Select, 
-  MenuItem, 
-  Grid, 
-  IconButton, 
-  Chip, 
-  Snackbar, 
+import {
+  Box,
+  Typography,
+  Button,
+  TextField,
+  Checkbox,
+  FormControlLabel,
+  Select,
+  MenuItem,
+  Grid,
+  IconButton,
+  Chip,
+  Snackbar,
   Alert,
   Paper,
   useTheme,
-  alpha
+  alpha,
+  Stack
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import InfoIcon from '@mui/icons-material/Info';
 import '../components/provision/Provision.css';
 import ClusterImages from '../components/provision/ClusterImages';
 import AddHost from '../components/provision/AddHost';
@@ -32,7 +35,7 @@ import * as CephHubAPI from "../utils/cephHubCommands";
 
 const Provision = () => {
   const theme = useTheme();
-  const [activeTab, setActiveTab] = useState('create');
+  const [activeTab, setActiveTab] = useState('prerequisites');
   const [isTaskRunning, setIsTaskRunning] = useState(false);
   const [terminalVisible, setTerminalVisible] = useState(false);
   const [terminalContent, setTerminalContent] = useState('');
@@ -67,6 +70,47 @@ const Provision = () => {
   const [loadingClusters, setLoadingClusters] = useState(false);
   const [setupHostIps, setSetupHostIps] = useState(['']);
   const [setupHostPassword, setSetupHostPassword] = useState('');
+  const [copySnackbarOpen, setCopySnackbarOpen] = useState(false);
+
+  const copyToClipboard = (text) => {
+    // Try modern clipboard API first
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        setCopySnackbarOpen(true);
+      }).catch(err => {
+        console.error('Clipboard API failed:', err);
+        // Fallback to older method
+        fallbackCopy(text);
+      });
+    } else {
+      // Use fallback method
+      fallbackCopy(text);
+    }
+  };
+
+  const fallbackCopy = (text) => {
+    const textArea = document.createElement('textarea');
+    textArea.value = text;
+    textArea.style.position = 'fixed';
+    textArea.style.left = '-999999px';
+    textArea.style.top = '-999999px';
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    try {
+      const successful = document.execCommand('copy');
+      if (successful) {
+        setCopySnackbarOpen(true);
+      } else {
+        console.error('Fallback copy failed');
+        showNotification('Copy failed. Please try again.', 'error');
+      }
+    } catch (err) {
+      console.error('Fallback copy error:', err);
+      showNotification('Copy failed. Please try again.', 'error');
+    }
+    document.body.removeChild(textArea);
+  };
 
   const showNotification = (message, type) => setNotification({ open: true, message, type });
   const handleCloseNotification = (event, reason) => {
@@ -126,10 +170,10 @@ const Provision = () => {
     setIsTaskRunning(true);
     setTerminalVisible(true);
     setTerminalContent('Initializing cluster creation...\n');
-    
+
     try {
       const hostIps = hosts.map(h => h.ip);
-      
+
       await CephHubAPI.createCluster(
         {
           name: clusterName,
@@ -162,7 +206,7 @@ const Provision = () => {
     setIsTaskRunning(true);
     setTerminalVisible(true);
     setTerminalContent('Starting cluster import...\n');
-    
+
     try {
       const { clusterName, managerIps, password } = data;
 
@@ -191,7 +235,7 @@ const Provision = () => {
     setIsTaskRunning(true);
     setTerminalVisible(true);
     setTerminalContent('Creating cluster from specification...\n');
-    
+
     try {
       const { specContent, specFilePath, dashUser, dashPass, clusterName } = data;
 
@@ -220,7 +264,7 @@ const Provision = () => {
     setIsTaskRunning(true);
     setTerminalVisible(true);
     setTerminalContent('Adding host(s) to cluster...\n');
-    
+
     try {
       const { clusterName, hosts, password } = data;
 
@@ -229,7 +273,7 @@ const Provision = () => {
 
         // Use individual host password or common password
         const hostPassword = host.password || password;
-        
+
         // Add Host with password
         setTerminalContent(prev => prev + `\nAdding host ${host.ip}...\n`);
         await CephHubAPI.addHost(
@@ -267,7 +311,7 @@ const Provision = () => {
     setIsTaskRunning(true);
     setTerminalVisible(true);
     setTerminalContent('Removing host from cluster...\n');
-    
+
     try {
       const { clusterName, hostIp, force, offline } = data;
 
@@ -297,7 +341,7 @@ const Provision = () => {
     setIsTaskRunning(true);
     setTerminalVisible(true);
     setTerminalContent('Setting up host(s)...\n');
-    
+
     try {
       const { hostIps, password } = data;
 
@@ -330,8 +374,8 @@ const Provision = () => {
       elevation={0}
       sx={{
         height: '100%',
-        bgcolor: theme.palette.mode === 'dark' 
-          ? alpha('#ffffff', 0.02) 
+        bgcolor: theme.palette.mode === 'dark'
+          ? alpha('#ffffff', 0.02)
           : alpha('#000000', 0.01),
         border: `1px solid ${theme.palette.divider}`,
         borderRadius: 2,
@@ -359,6 +403,7 @@ const Provision = () => {
       <Box sx={{ p: 1, overflow: 'auto', flex: 1 }}>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
           {[
+            { id: 'prerequisites', label: 'Prerequisites' },
             { id: 'create', label: 'Create Cluster' },
             { id: 'add-host', label: 'Add Host' },
             { id: 'remove-host', label: 'Remove Host' },
@@ -371,8 +416,8 @@ const Provision = () => {
               variant={activeTab === item.id ? 'contained' : 'text'}
               color={activeTab === item.id ? 'primary' : 'inherit'}
               onClick={() => setActiveTab(item.id)}
-              sx={{ 
-                justifyContent: 'flex-start', 
+              sx={{
+                justifyContent: 'flex-start',
                 textAlign: 'left',
                 borderRadius: 1.5,
                 px: 2,
@@ -394,8 +439,8 @@ const Provision = () => {
       elevation={0}
       sx={{
         height: '100%',
-        bgcolor: theme.palette.mode === 'dark' 
-          ? alpha('#ffffff', 0.02) 
+        bgcolor: theme.palette.mode === 'dark'
+          ? alpha('#ffffff', 0.02)
           : alpha('#000000', 0.01),
         border: `1px solid ${theme.palette.divider}`,
         borderRadius: 2,
@@ -462,9 +507,9 @@ const Provision = () => {
   );
 
   return (
-    <Box sx={{ 
-      height: '100%', 
-      display: 'flex', 
+    <Box sx={{
+      height: '100%',
+      display: 'flex',
       flexDirection: 'column',
       overflow: 'hidden'
     }}>
@@ -473,6 +518,14 @@ const Provision = () => {
           {notification.message}
         </Alert>
       </Snackbar>
+
+      <Snackbar
+        open={copySnackbarOpen}
+        autoHideDuration={2000}
+        onClose={() => setCopySnackbarOpen(false)}
+        message="Copied to clipboard!"
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
 
       <Box sx={{
         display: 'flex',
@@ -483,9 +536,9 @@ const Provision = () => {
         p: 2
       }}>
         {/* Navigation - Fixed width on desktop */}
-        <Box sx={{ 
-          width: { xs: '100%', lg: 260 }, 
-          flexShrink: 0, 
+        <Box sx={{
+          width: { xs: '100%', lg: 260 },
+          flexShrink: 0,
           height: { xs: 'auto', lg: '100%' },
           minHeight: { xs: 'auto', lg: 0 }
         }}>
@@ -493,9 +546,9 @@ const Provision = () => {
         </Box>
 
         {/* Main Content - Fills remaining space with scroll */}
-        <Box sx={{ 
-          flex: 1, 
-          minWidth: 0, 
+        <Box sx={{
+          flex: 1,
+          minWidth: 0,
           height: { xs: 'auto', lg: '100%' },
           display: 'flex',
           flexDirection: 'column',
@@ -507,8 +560,8 @@ const Provision = () => {
               height: '100%',
               display: 'flex',
               flexDirection: 'column',
-              bgcolor: theme.palette.mode === 'dark' 
-                ? alpha('#ffffff', 0.02) 
+              bgcolor: theme.palette.mode === 'dark'
+                ? alpha('#ffffff', 0.02)
                 : alpha('#000000', 0.01),
               border: `1px solid ${theme.palette.divider}`,
               borderRadius: 2,
@@ -525,6 +578,7 @@ const Provision = () => {
               }}
             >
               <Typography variant="h6" fontWeight={600}>
+                {activeTab === 'prerequisites' && 'Prerequisites'}
                 {activeTab === 'create' && 'Create New Cluster'}
                 {activeTab === 'images' && 'Cluster Images'}
                 {activeTab === 'add-host' && 'Add Host'}
@@ -533,6 +587,7 @@ const Provision = () => {
                 {activeTab === 'import' && 'Import Cluster'}
               </Typography>
               <Typography variant="caption" color="text.secondary">
+                {activeTab === 'prerequisites' && 'Manual setup required before creating or configuring cluster nodes'}
                 {activeTab === 'create' && 'Configure and deploy a new Ceph cluster'}
                 {activeTab === 'images' && 'Manage cluster configuration images'}
                 {activeTab === 'add-host' && 'Add hosts to existing clusters'}
@@ -543,193 +598,403 @@ const Provision = () => {
             </Box>
 
             {/* Scrollable content area */}
-            <Box sx={{ 
-              flex: 1, 
+            <Box sx={{
+              flex: 1,
               overflow: 'auto',
               p: 3
             }}>
-            {activeTab === 'create' && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <TextField
-                  label="Cluster Name"
-                  value={clusterName}
-                  onChange={(e) => setClusterName(e.target.value)}
-                  fullWidth
-                />
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      label="Ceph Version"
-                      value={cephVersion}
-                      onChange={(e) => setCephVersion(e.target.value)}
-                      select
-                      fullWidth
-                    >
-                      <MenuItem value="19.2.3">Squid 19.2.3</MenuItem>
-                      <MenuItem value="18.2.7">Reef 18.2.7</MenuItem>
-                    </TextField>
-                  </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      label="Dashboard User"
-                      value={dashUser}
-                      onChange={(e) => setDashUser(e.target.value)}
-                      fullWidth
-                    />
-                  </Grid>
-                  <Grid item xs={12}>
-                    <TextField
-                      label="Dashboard Password"
-                      type="password"
-                      value={dashPass}
-                      onChange={(e) => setDashPass(e.target.value)}
-                      fullWidth
-                      placeholder="Enter dashboard password"
-                    />
-                  </Grid>
-                </Grid>
+              {activeTab === 'prerequisites' && (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <Alert
+                    severity="info"
+                    icon={<InfoIcon />}
+                    sx={{
+                      borderRadius: 2,
+                      border: `1px solid ${theme.palette.info.main}`
+                    }}
+                  >
+                    <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+                      Manual Setup Required Before Creating or Configuring Cluster Node
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Complete these steps on each node before adding it to a cluster
+                    </Typography>
+                  </Alert>
 
-                <FormControlLabel
-                  control={<Checkbox checked={samePassword} onChange={(e) => setSamePassword(e.target.checked)} />}
-                  label="Use same root password for all hosts"
-                />
-
-                {samePassword && (
-                  <TextField
-                    label="Common Root Password"
-                    type="password"
-                    value={commonPassword}
-                    onChange={(e) => setCommonPassword(e.target.value)}
-                    fullWidth
-                  />
-                )}
-
-                <Box sx={{ mt: 2 }}>
-                  <Typography variant="h6" sx={{ mb: 2 }}>Hosts</Typography>
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {hosts.map((host, index) => (
+                  <Stack spacing={3}>
+                    {/* Step 1 */}
+                    <Box>
+                      <Typography variant="subtitle2" fontWeight={600} gutterBottom>
+                        1. Run all commands with root user
+                      </Typography>
                       <Paper
-                        key={index}
                         elevation={0}
                         sx={{
                           p: 2,
-                          border: `1px solid ${theme.palette.divider}`,
-                          borderRadius: 2,
-                          bgcolor: theme.palette.mode === 'dark'
-                            ? alpha('#ffffff', 0.02)
-                            : alpha('#000000', 0.01)
+                          bgcolor: theme.palette.mode === 'dark' ? '#1a1a1a' : '#2d2d2d',
+                          color: '#f5f5f5',
+                          borderRadius: 1,
+                          fontFamily: 'monospace',
+                          fontSize: '0.875rem',
+                          position: 'relative',
+                          overflow: 'auto'
                         }}
                       >
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
-                          <Typography variant="subtitle2" fontWeight={600}>
-                            Host {index + 1}
-                          </Typography>
-                          {hosts.length > 1 && (
-                            <IconButton size="small" onClick={() => removeHost(index)} color="error">
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                          )}
+                        <IconButton
+                          size="small"
+                          onClick={() => copyToClipboard('sudo -i')}
+                          sx={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            color: '#9e9e9e',
+                            bgcolor: '#424242',
+                            '&:hover': { bgcolor: '#616161', color: '#fff' }
+                          }}
+                        >
+                          <ContentCopyIcon fontSize="small" />
+                        </IconButton>
+                        <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>sudo -i</Box>
+                      </Paper>
+                    </Box>
+
+                    <Box>
+                      <Typography variant="subtitle2" fontWeight={600} gutterBottom>
+                        2. Update and install required packages
+                      </Typography>
+                      <Paper
+                        elevation={0}
+                        sx={{
+                          p: 2,
+                          bgcolor: theme.palette.mode === 'dark' ? '#1a1a1a' : '#2d2d2d',
+                          color: '#f5f5f5',
+                          borderRadius: 1,
+                          fontFamily: 'monospace',
+                          fontSize: '0.875rem',
+                          position: 'relative',
+                          overflow: 'auto'
+                        }}
+                      >
+                        <IconButton
+                          size="small"
+                          onClick={() => copyToClipboard('apt update && apt install ssh vim curl -y')}
+                          sx={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            color: '#9e9e9e',
+                            bgcolor: '#424242',
+                            '&:hover': { bgcolor: '#616161', color: '#fff' }
+                          }}
+                        >
+                          <ContentCopyIcon fontSize="small" />
+                        </IconButton>
+                        <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>apt update && apt install ssh vim curl -y</Box>
+                      </Paper>
+                    </Box>
+
+                    {/* Step 3 */}
+                    <Box>
+                      <Typography variant="subtitle2" fontWeight={600} gutterBottom>
+                        3. Add configuration to /etc/ssh/sshd_config
+                      </Typography>
+                      <Paper
+                        elevation={0}
+                        sx={{
+                          p: 2,
+                          bgcolor: theme.palette.mode === 'dark' ? '#1a1a1a' : '#2d2d2d',
+                          color: '#f5f5f5',
+                          borderRadius: 1,
+                          fontFamily: 'monospace',
+                          fontSize: '0.875rem',
+                          position: 'relative',
+                          overflow: 'auto'
+                        }}
+                      >
+                        <IconButton
+                          size="small"
+                          onClick={() => copyToClipboard(`sudo tee -a /etc/ssh/sshd_config >/dev/null <<'EOF'\nPermitRootLogin yes\nPasswordAuthentication yes\nPubkeyAuthentication yes\nEOF`)}
+                          sx={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            color: '#9e9e9e',
+                            bgcolor: '#424242',
+                            '&:hover': { bgcolor: '#616161', color: '#fff' }
+                          }}
+                        >
+                          <ContentCopyIcon fontSize="small" />
+                        </IconButton>
+                        <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{`sudo tee -a /etc/ssh/sshd_config >/dev/null <<'EOF'
+PermitRootLogin yes
+PasswordAuthentication yes
+PubkeyAuthentication yes
+EOF`}</Box>
+                      </Paper>
+                    </Box>
+
+                    {/* Step 4 */}
+                    <Box>
+                      <Typography variant="subtitle2" fontWeight={600} gutterBottom>
+                        4. Restart SSH server
+                      </Typography>
+                      <Paper
+                        elevation={0}
+                        sx={{
+                          p: 2,
+                          bgcolor: theme.palette.mode === 'dark' ? '#1a1a1a' : '#2d2d2d',
+                          color: '#f5f5f5',
+                          borderRadius: 1,
+                          fontFamily: 'monospace',
+                          fontSize: '0.875rem',
+                          position: 'relative',
+                          overflow: 'auto'
+                        }}
+                      >
+                        <IconButton
+                          size="small"
+                          onClick={() => copyToClipboard('systemctl restart sshd')}
+                          sx={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            color: '#9e9e9e',
+                            bgcolor: '#424242',
+                            '&:hover': { bgcolor: '#616161', color: '#fff' }
+                          }}
+                        >
+                          <ContentCopyIcon fontSize="small" />
+                        </IconButton>
+                        <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                          systemctl restart sshd
                         </Box>
-                        <Grid container spacing={2}>
-                          <Grid item xs={12} sm={samePassword ? 12 : 6}>
-                            <TextField
-                              label="IP Address / FQDN"
-                              value={host.ip}
-                              onChange={(e) => updateHost(index, 'ip', e.target.value)}
-                              fullWidth
-                              size="small"
-                            />
-                          </Grid>
-                          {!samePassword && (
-                            <Grid item xs={12} sm={6}>
+                      </Paper>
+                    </Box>
+
+                    {/* Step 5 */}
+                    <Box>
+                      <Typography variant="subtitle2" fontWeight={600} gutterBottom>
+                        5. Set root password
+                      </Typography>
+                      <Paper
+                        elevation={0}
+                        sx={{
+                          p: 2,
+                          bgcolor: theme.palette.mode === 'dark' ? '#1a1a1a' : '#2d2d2d',
+                          color: '#f5f5f5',
+                          borderRadius: 1,
+                          fontFamily: 'monospace',
+                          fontSize: '0.875rem',
+                          position: 'relative',
+                          overflow: 'auto'
+                        }}
+                      >
+                        <IconButton
+                          size="small"
+                          onClick={() => copyToClipboard('passwd')}
+                          sx={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            color: '#9e9e9e',
+                            bgcolor: '#424242',
+                            '&:hover': { bgcolor: '#616161', color: '#fff' }
+                          }}
+                        >
+                          <ContentCopyIcon fontSize="small" />
+                        </IconButton>
+                        <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                          passwd
+                        </Box>
+                      </Paper>
+                      <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
+                        Enter and confirm your password when prompted
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </Box>
+              )}
+              {activeTab === 'create' && (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <TextField
+                    label="Cluster Name"
+                    value={clusterName}
+                    onChange={(e) => setClusterName(e.target.value)}
+                    fullWidth
+                  />
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} sm={6}>
+                      <TextField
+                        label="Ceph Version"
+                        value={cephVersion}
+                        onChange={(e) => setCephVersion(e.target.value)}
+                        select
+                        fullWidth
+                      >
+                        <MenuItem value="20.2.0">Tentacle 20.2.0</MenuItem>
+                      </TextField>
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <TextField
+                        label="Dashboard User"
+                        value={dashUser}
+                        onChange={(e) => setDashUser(e.target.value)}
+                        fullWidth
+                      />
+                    </Grid>
+                    <Grid item xs={12}>
+                      <TextField
+                        label="Dashboard Password"
+                        type="password"
+                        value={dashPass}
+                        onChange={(e) => setDashPass(e.target.value)}
+                        fullWidth
+                        placeholder="Enter dashboard password"
+                      />
+                    </Grid>
+                  </Grid>
+
+                  <FormControlLabel
+                    control={<Checkbox checked={samePassword} onChange={(e) => setSamePassword(e.target.checked)} />}
+                    label="Use same root password for all hosts"
+                  />
+
+                  {samePassword && (
+                    <TextField
+                      label="Common Root Password"
+                      type="password"
+                      value={commonPassword}
+                      onChange={(e) => setCommonPassword(e.target.value)}
+                      fullWidth
+                    />
+                  )}
+
+                  <Box sx={{ mt: 2 }}>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Hosts</Typography>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      {hosts.map((host, index) => (
+                        <Paper
+                          key={index}
+                          elevation={0}
+                          sx={{
+                            p: 2,
+                            border: `1px solid ${theme.palette.divider}`,
+                            borderRadius: 2,
+                            bgcolor: theme.palette.mode === 'dark'
+                              ? alpha('#ffffff', 0.02)
+                              : alpha('#000000', 0.01)
+                          }}
+                        >
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
+                            <Typography variant="subtitle2" fontWeight={600}>
+                              Host {index + 1}
+                            </Typography>
+                            {hosts.length > 1 && (
+                              <IconButton size="small" onClick={() => removeHost(index)} color="error">
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            )}
+                          </Box>
+                          <Grid container spacing={2}>
+                            <Grid item xs={12} sm={samePassword ? 12 : 6}>
                               <TextField
-                                label="Password"
-                                type="password"
-                                value={host.password}
-                                onChange={(e) => updateHost(index, 'password', e.target.value)}
+                                label="IP Address / FQDN"
+                                value={host.ip}
+                                onChange={(e) => updateHost(index, 'ip', e.target.value)}
                                 fullWidth
                                 size="small"
                               />
                             </Grid>
-                          )}
-                        </Grid>
-                        <Box sx={{ mt: 2 }}>
-                          <Typography variant="caption" color="textSecondary" sx={{ mb: 1, display: 'block', fontWeight: 600 }}>
-                            SERVICES
-                          </Typography>
-                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                            {availableLabels.map((label) => (
-                              <Chip
-                                key={label}
-                                label={label}
-                                size="small"
-                                onClick={() => toggleLabelForHost(index, label)}
-                                color={host.labels.includes(label) ? 'primary' : 'default'}
-                                variant={host.labels.includes(label) ? 'filled' : 'outlined'}
-                              />
-                            ))}
+                            {!samePassword && (
+                              <Grid item xs={12} sm={6}>
+                                <TextField
+                                  label="Password"
+                                  type="password"
+                                  value={host.password}
+                                  onChange={(e) => updateHost(index, 'password', e.target.value)}
+                                  fullWidth
+                                  size="small"
+                                />
+                              </Grid>
+                            )}
+                          </Grid>
+                          <Box sx={{ mt: 2 }}>
+                            <Typography variant="caption" color="textSecondary" sx={{ mb: 1, display: 'block', fontWeight: 600 }}>
+                              SERVICES
+                            </Typography>
+                            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                              {availableLabels.map((label) => (
+                                <Chip
+                                  key={label}
+                                  label={label}
+                                  size="small"
+                                  onClick={() => toggleLabelForHost(index, label)}
+                                  color={host.labels.includes(label) ? 'primary' : 'default'}
+                                  variant={host.labels.includes(label) ? 'filled' : 'outlined'}
+                                />
+                              ))}
+                            </Box>
                           </Box>
-                        </Box>
-                      </Paper>
-                    ))}
+                        </Paper>
+                      ))}
+                    </Box>
                   </Box>
-                </Box>
 
-                <Button 
-                  startIcon={<AddIcon />} 
-                  onClick={addHost} 
-                  variant="outlined" 
-                  sx={{ 
-                    alignSelf: 'flex-start',
-                    textTransform: 'none'
-                  }}
-                >
-                  Add Host
-                </Button>
-
-                <Box sx={{ 
-                  display: 'flex', 
-                  justifyContent: 'flex-end', 
-                  mt: 2,
-                  pt: 2,
-                  borderTop: `1px solid ${theme.palette.divider}`
-                }}>
-                  <Button 
-                    variant="contained" 
-                    size="large" 
-                    onClick={handleCreateCluster} 
-                    disabled={isTaskRunning}
-                    sx={{ 
-                      minWidth: 160,
-                      textTransform: 'none',
-                      fontWeight: 600
+                  <Button
+                    startIcon={<AddIcon />}
+                    onClick={addHost}
+                    variant="outlined"
+                    sx={{
+                      alignSelf: 'flex-start',
+                      textTransform: 'none'
                     }}
                   >
-                    Create Cluster
+                    Add Host
                   </Button>
+
+                  <Box sx={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    mt: 2,
+                    pt: 2,
+                    borderTop: `1px solid ${theme.palette.divider}`
+                  }}>
+                    <Button
+                      variant="contained"
+                      size="large"
+                      onClick={handleCreateCluster}
+                      disabled={isTaskRunning}
+                      sx={{
+                        minWidth: 160,
+                        textTransform: 'none',
+                        fontWeight: 600
+                      }}
+                    >
+                      Create Cluster
+                    </Button>
+                  </Box>
                 </Box>
-              </Box>
-            )}
+              )}
 
-            {activeTab === 'images' && <ClusterImages setSummaryContent={setSummaryContent} />}
+              {activeTab === 'images' && <ClusterImages setSummaryContent={setSummaryContent} />}
 
-            {activeTab === 'add-host' && (
-              <AddHost onRun={handleAddHost} isTaskRunning={isTaskRunning} />
-            )}
+              {activeTab === 'add-host' && (
+                <AddHost onRun={handleAddHost} isTaskRunning={isTaskRunning} />
+              )}
 
-            {activeTab === 'remove-host' && (
-              <RemoveHost onRun={handleRemoveHost} isTaskRunning={isTaskRunning} />
-            )}
+              {activeTab === 'remove-host' && (
+                <RemoveHost onRun={handleRemoveHost} isTaskRunning={isTaskRunning} />
+              )}
 
-            {activeTab === 'setup-host' && (
-              <SetupHost onRun={handleSetupHost} isTaskRunning={isTaskRunning} />
-            )}
+              {activeTab === 'setup-host' && (
+                <SetupHost onRun={handleSetupHost} isTaskRunning={isTaskRunning} />
+              )}
 
-            {activeTab === 'import' && (
-              <ImportCluster onRun={handleImportCluster} isTaskRunning={isTaskRunning} />
-            )}
-          </Box>
-        </Paper>
+              {activeTab === 'import' && (
+                <ImportCluster onRun={handleImportCluster} isTaskRunning={isTaskRunning} />
+              )}
+            </Box>
+          </Paper>
         </Box>
 
         {/* Summary - Fixed width on desktop */}

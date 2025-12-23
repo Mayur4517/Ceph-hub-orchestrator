@@ -61,6 +61,7 @@ import {
   Cell
 } from 'recharts';
 import { validateClusterData } from '../utils/clusterDataValidator';
+import GrafanaPanels from '../components/dashboard/GrafanaPanels';
 
 // --- CONFIGURATION & STYLES ---
 
@@ -329,42 +330,9 @@ export default function MultiClusterDashboard() {
 
   // --- INTERACTION ---
 
-  // --- GRAFANA CONFIG ---
-  const GRAFANA_BASE_URL = 'http://localhost:3001';
-  const DASHBOARD_UID = 'ceph-multi-full';
-  // Panel IDs mapped to user requirements
-  const PANELS = {
-    health: 1,
-    capacity: 2,
-    down_osds: 21,
-    unclean_pgs: 22,
-    iops: 3,
-    throughput: 4,
-    latency: 5,
-    osd_status: 6,
-    top_pools: 9,
-    recovery: 10
-  };
+  // --- GRAFANA INTEGRATION ---
+  // Using dedicated component for full-width support
 
-  const GrafanaPanel = ({ panelId, title, height = '300px' }) => {
-    const theme = useTheme();
-    // Ensure we use the correct theme for Grafana
-    const themeMode = theme.palette.mode; // 'dark' or 'light'
-    return (
-      <Card elevation={0} sx={{ height, border: `1px solid ${theme.palette.divider}`, overflow: 'hidden' }}>
-        <Box sx={{ p: 1, borderBottom: `1px solid ${theme.palette.divider}`, bgcolor: theme.palette.background.paper }}>
-          <Typography variant="subtitle2" fontWeight={700}>{title}</Typography>
-        </Box>
-        <iframe
-          src={`${GRAFANA_BASE_URL}/d-solo/${DASHBOARD_UID}/ceph-cluster-overview?orgId=1&panelId=${panelId}&theme=${themeMode}`}
-          width="100%"
-          height="100%"
-          frameBorder="0"
-          style={{ display: 'block' }}
-        />
-      </Card>
-    );
-  };
 
   return (
     <Box sx={{ minHeight: '100vh', width: '100%', bgcolor: 'background.default', p: 3, pb: 10 }}>
@@ -378,57 +346,11 @@ export default function MultiClusterDashboard() {
             Integrated Real-Time Grafana Monitoring
           </Typography>
         </Box>
-        <Button
-          variant="outlined"
-          startIcon={<Globe size={16} />}
-          href={`${GRAFANA_BASE_URL}/d/${DASHBOARD_UID}`}
-          target="_blank"
-        >
-          Open Full Grafana
-        </Button>
       </Stack>
 
-      {/* ROW 1: HEALTH & CAPACITY */}
-      <Grid container spacing={2} mb={3}>
-        <Grid item xs={12} md={3}>
-          <GrafanaPanel title="Cluster Status" panelId={PANELS.health} height="200px" />
-        </Grid>
-        <Grid item xs={12} md={3}>
-          <GrafanaPanel title="Capacity Source" panelId={PANELS.capacity} height="200px" />
-        </Grid>
-        <Grid item xs={12} md={3}>
-          <GrafanaPanel title="Down OSDs" panelId={PANELS.down_osds} height="200px" />
-        </Grid>
-        <Grid item xs={12} md={3}>
-          <GrafanaPanel title="Unclean PGs" panelId={PANELS.unclean_pgs} height="200px" />
-        </Grid>
-      </Grid>
-
-      {/* ROW 2: PERFORMANCE */}
-      <Grid container spacing={2} mb={3}>
-        <Grid item xs={12} md={4}>
-          <GrafanaPanel title="Total IOPS" panelId={PANELS.iops} height="350px" />
-        </Grid>
-        <Grid item xs={12} md={4}>
-          <GrafanaPanel title="Throughput" panelId={PANELS.throughput} height="350px" />
-        </Grid>
-        <Grid item xs={12} md={4}>
-          <GrafanaPanel title="Latency" panelId={PANELS.latency} height="350px" />
-        </Grid>
-      </Grid>
-
-      {/* ROW 3: INFRASTRUCTURE */}
-      <Grid container spacing={2}>
-        <Grid item xs={12} md={3}>
-          <GrafanaPanel title="OSD Status Counts" panelId={PANELS.osd_status} height="300px" />
-        </Grid>
-        <Grid item xs={12} md={6}>
-          <GrafanaPanel title="Top Pools Usage" panelId={PANELS.top_pools} height="300px" />
-        </Grid>
-        <Grid item xs={12} md={3}>
-          <GrafanaPanel title="Recovery Activity" panelId={PANELS.recovery} height="300px" />
-        </Grid>
-      </Grid>
+      <Box mt={4}>
+        <GrafanaPanels />
+      </Box>
     </Box>
   );
 }

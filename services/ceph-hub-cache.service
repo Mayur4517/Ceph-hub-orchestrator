@@ -1,0 +1,8 @@
+[Unit]
+Description=Update Ceph Hub Cache
+After=network.target ceph-hub-redis.service
+
+[Service]
+Type=oneshot
+ExecStart=/root/ceph-hub/scripts/update-ceph-hub-cache.sh
+User=root

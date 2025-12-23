@@ -1,0 +1,187 @@
+nohup: ignoring input
+[BACKEND] Setting up Grafana proxy at /grafana -> http://127.0.0.1:3001
+Serving frontend from /root/ceph-hub/frontend/dist
+Serving client application from /root/ceph-hub/client-frontend/dist
+Syncing data to database...
+Ceph Hub Backend running on port 4000
+Terminal WebSocket available at ws://localhost:4000/terminal/socket.io
+Data sync complete.
+[REQUEST] GET /api/overview-all
+Warning: No credentials found for Cluster_2, using defaults.
+Warning: No credentials found for Cluster_3, using defaults.
+Warning: No credentials found for Cluster_4, using defaults.
+Warning: No credentials found for Cluster_5, using defaults.
+Failed to fetch fs: status=404, body={"status":"404 Not Found","detail":"The path '/api/fs' was not found.","request_id":"228b75f6-96cd-4e28-a728-482aa42c5ef0"}
+Auth Error: connect EHOSTUNREACH 192.168.1.102:8443
+Failed to fetch summary: status=undefined, body=undefined
+Auth Error: connect EHOSTUNREACH 192.168.1.101:8443
+Failed to fetch summary: status=undefined, body=undefined
+[REQUEST] GET /api/prometheus/targets
+Auth Error: connect EHOSTUNREACH 192.168.1.101:8443
+Failed to fetch pools: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch summary: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch pools: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch osds: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch hosts: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch services: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch images: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch health: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch fs: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch rgw: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch osds: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch hosts: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch services: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch images: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch health: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch fs: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch rgw: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch osds: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch pools: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch hosts: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch services: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch images: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch health: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch fs: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch rgw: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch summary: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch pools: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch osds: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch hosts: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch services: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch images: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch health: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch fs: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch rgw: status=undefined, body=undefined
+[REQUEST] GET /client/
+[REQUEST] GET /client/assets/index-CLdnErru.js
+[REQUEST] GET /api/overview-all
+Warning: No credentials found for Cluster_3, using defaults.
+Warning: No credentials found for Cluster_4, using defaults.
+Warning: No credentials found for Cluster_5, using defaults.
+Warning: No credentials found for Cluster_2, using defaults.
+Auth Error: connect EHOSTUNREACH 192.168.1.101:8443
+Failed to fetch summary: status=undefined, body=undefined
+Failed to fetch fs: status=404, body={"status":"404 Not Found","detail":"The path '/api/fs' was not found.","request_id":"42b1eb32-32c5-478c-8068-a11fddfb8e04"}
+Auth Error: connect EHOSTUNREACH 192.168.1.103:8443
+Failed to fetch rgw: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch pools: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch osds: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch hosts: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch services: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch images: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch health: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch fs: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch rgw: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch summary: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch pools: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch osds: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch hosts: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch services: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch images: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch health: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch fs: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch rgw: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch summary: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch pools: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch osds: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch hosts: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch services: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch images: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch health: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch fs: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch summary: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch pools: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch osds: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch hosts: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch services: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch images: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch health: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch fs: status=undefined, body=undefined
+Auth Error: timeout of 5000ms exceeded
+Failed to fetch rgw: status=undefined, body=undefined
+[REQUEST] GET /
+[REQUEST] GET /assets/index-DOODvXes.js
+[REQUEST] GET /assets/index-Bzd--r5S.css
+[REQUEST] GET /api/cache/overview-all
+[REQUEST] GET /zoho-logo.png
+[REQUEST] GET /
+[REQUEST] GET /assets/index-DOODvXes.js
+[REQUEST] GET /assets/index-Bzd--r5S.css
+[REQUEST] GET /zoho-logo.png
+[REQUEST] GET /api/cache/overview-all
+[REQUEST] GET /
+[REQUEST] GET /assets/index-DOODvXes.js
+[REQUEST] GET /assets/index-Bzd--r5S.css
+[REQUEST] GET /zoho-logo.png
+[REQUEST] GET /api/cache/overview-all
+[REQUEST] GET /
+[REQUEST] GET /assets/index-DOODvXes.js
+[REQUEST] GET /assets/index-Bzd--r5S.css
+[REQUEST] GET /zoho-logo.png
+[REQUEST] GET /api/prometheus/targets

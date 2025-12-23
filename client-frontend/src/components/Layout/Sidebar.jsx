@@ -16,7 +16,8 @@ import {
     Folder as FolderIcon,
     Dns as DnsIcon,
     Settings as SettingsIcon,
-    Logout as LogoutIcon
+    Logout as LogoutIcon,
+    BarChart as MetricsIcon
 } from '@mui/icons-material';
 
 import {
@@ -27,6 +28,7 @@ import {
 const Sidebar = ({ activeTab, setActiveTab, onLogout, user, toggleTheme, mode }) => {
     const menuItems = [
         { id: 'dashboard', icon: <DashboardIcon />, label: 'Dashboard' },
+        { id: 'metrics', icon: <MetricsIcon />, label: 'Metrics' },
         { type: 'divider', label: 'Storage' },
         { id: 'block', icon: <StorageIcon />, label: 'Block Volumes' },
         { id: 'object', icon: <CloudIcon />, label: 'Object Store' },
