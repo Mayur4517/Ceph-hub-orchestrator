@@ -30,6 +30,8 @@
 
 ## 🎯 Account Types
 
+Ceph Hub supports two types of user accounts:
+
 ### Normal User (Client)
 - Access to single assigned cluster
 - View cluster health and metrics
@@ -43,6 +45,9 @@
 - Create and assign users
 - Configure system settings
 - Access all monitoring dashboards
+
+> [!IMPORTANT]
+> **Admin Account Limitation**: Only **one** administrator account with super user privileges is supported. The primary admin account (`admin`) is created during initial setup. Additional users should be registered as "Normal User" for client-level access.
 
 ---
 

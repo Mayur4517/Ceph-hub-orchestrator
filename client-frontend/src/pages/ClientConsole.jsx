@@ -307,7 +307,7 @@ const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
     };
 
     return (
-        <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+        <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default', overflow: 'hidden' }}>
             <Sidebar
                 activeTab={activeTab}
                 setActiveTab={setActiveTab}
@@ -320,8 +320,14 @@ const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
                 mode={mode}
             />
 
-            <Box sx={{ flex: 1, ml: '256px', display: 'flex', flexDirection: 'column' }}>
-                <Box sx={{ p: 4, flex: 1, overflowY: 'auto', maxWidth: 1600, width: '100%', mx: 'auto' }}>
+            <Box sx={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'auto',
+                height: '100vh'
+            }}>
+                <Box sx={{ p: 4, flex: 1, maxWidth: 1600, width: '100%', mx: 'auto' }}>
                     {renderContent()}
                 </Box>
             </Box>
