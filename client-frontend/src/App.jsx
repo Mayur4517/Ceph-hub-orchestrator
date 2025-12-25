@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { CssBaseline } from '@mui/material';
 import Login from './pages/Login';
+import Signup from './pages/Signup';
 import ClientConsole from './pages/ClientConsole';
 import AdminDashboard from './pages/AdminDashboard';
 
@@ -190,8 +191,9 @@ function App() {
       <CssBaseline />
       <BrowserRouter>
         <Routes>
-          {/* Public Route - Login */}
+          {/* Public Routes */}
           <Route path="/" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
 
           {/* Protected Admin Route */}
           <Route

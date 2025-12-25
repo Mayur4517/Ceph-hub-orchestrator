@@ -18,5 +18,21 @@
   {
     "username": "admin2",
     "passwordHash": "$2b$10$fqGxEWRseneTnREX0/PqX.lpGeMlt50V4JiRbvOCHnnjPqcWaLMAe"
+  },
+  {
+    "username": "Test",
+    "passwordHash": "$2b$10$qbI/dwcP1fmL67iAReavEu3BUTRjrPNamGdJLiXRfMr6DwPmQg/Lu"
+  },
+  {
+    "username": "abc",
+    "passwordHash": "$2b$10$Os7RliY1RE75yaLLmpPzQ.KV4QzM8k/h.Mj5AdILg2nLHX5qobEfe"
+  },
+  {
+    "username": "new",
+    "passwordHash": "$2b$10$ta6qUIQ.M5y45atxvYfveeZUIuNR1INcPJsKt6aaGs.4P3WsaY0Ky"
+  },
+  {
+    "username": "test2",
+    "passwordHash": "$2b$10$juJcrc6Hq0Py0EKGpcXy/uNMeWWMXao0I1pS6X52sl3qMw2FMOIpO"
   }
 ]

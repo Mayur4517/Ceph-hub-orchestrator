@@ -12,13 +12,11 @@ Before starting, ensure you have a dedicated management node (the "Hub" node) th
 |or|---|---|
 | **CPU** | 2 Cores | 4 Cores |
 | **RAM** | 4 GB | 8 GB+ |
-| **Storage** | 20 GB | 50 GB SSD |
+| **Storage** | 20 GB | 50 GB|
 
 ### Operating System
 
-*   Red Hat Enterprise Linux 9
-*   Rocky Linux 9
-*   AlmaLinux 9
+*   Ubuntu 22.04 and above
 
 ### Network Access
 
@@ -86,21 +84,6 @@ firewall-cmd --permanent --add-port=4000/tcp
 firewall-cmd --reload
 ```
 
----
-
-## Service Management
-
-Ceph Hub runs as a systemd service named `ceph-hub`.
-
-| Action | Command |
-|---|---|
-| **Start** | `systemctl start ceph-hub` |
-| **Stop** | `systemctl stop ceph-hub` |
-| **Restart** | `systemctl restart ceph-hub` |
-| **Check Status** | `systemctl status ceph-hub` |
-| **View Logs** | `journalctl -u ceph-hub -f` |
-
----
 
 ## Troubleshooting
 

@@ -1,46 +1,194 @@
 :root {
-  --md-primary-fg-color:        #5e35b1;
-  --md-primary-fg-color--light: #7e57c2;
-  --md-primary-fg-color--dark:  #4527a0;
-  --md-accent-fg-color:         #00e5ff;
+    /* IBM Carbon Design Colors */
+    --md-primary-fg-color: #0f62fe;
+    --md-primary-fg-color--light: #4589ff;
+    --md-primary-fg-color--dark: #0043ce;
+    --md-accent-fg-color: #78a9ff;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-bg-color: #0f111a;
-  --md-code-bg-color: #1a1c29;
+    /* IBM Carbon Gray Scale */
+    --md-bg-color: #161616;
+    --md-code-bg-color: #262626;
+    --md-default-bg-color: #161616;
+    --md-default-fg-color: #f4f4f4;
+    --md-typeset-a-color: #78a9ff;
+    --md-default-bg-color--light: #262626;
 }
 
-.md-typeset h1, .md-typeset h2 {
+/* IBM-style navbar - darker gray */
+.md-header {
+    background-color: #262626 !important;
+    box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.1);
+}
+
+.md-tabs {
+    background-color: #262626 !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Logo and title */
+.md-header__title {
+    color: #f4f4f4 !important;
+    font-weight: 400;
+}
+
+/* Tab links - IBM blue on hover */
+.md-tabs__link {
+    color: #f4f4f4 !important;
+    opacity: 0.8;
+}
+
+.md-tabs__link--active,
+.md-tabs__link:hover {
+    color: #78a9ff !important;
+    opacity: 1;
+}
+
+/* Sidebar - IBM gray-90 */
+.md-sidebar {
+    background-color: #262626;
+}
+
+.md-nav {
+    color: #f4f4f4;
+}
+
+.md-nav__link {
+    color: #f4f4f4;
+}
+
+.md-nav__link--active {
+    color: #78a9ff !important;
+}
+
+.md-nav__link:hover {
+    color: #78a9ff;
+}
+
+/* Full-width content */
+.md-grid {
+    max-width: 100% !important;
+    margin: 0 !important;
+}
+
+.md-main__inner {
+    max-width: none !important;
+    margin: 0 auto !important;
+}
+
+.md-content {
+    max-width: 100% !important;
+    padding: 0 2rem !important;
+}
+
+/* Responsive padding for different screen sizes */
+@media screen and (max-width: 76.1875em) {
+    .md-content {
+        padding: 0 1.5rem !important;
+    }
+}
+
+@media screen and (max-width: 60em) {
+    .md-content {
+        padding: 0 1rem !important;
+    }
+}
+
+@media screen and (max-width: 44.9375em) {
+    .md-content {
+        padding: 0 0.8rem !important;
+    }
+}
+
+/* Sidebar takes fixed width, content fills remaining */
+.md-sidebar--primary {
+    width: 12.1rem;
+}
+
+.md-sidebar--secondary {
+    width: 12.1rem;
+}
+
+/* Better typography */
+.md-typeset h1,
+.md-typeset h2 {
     font-weight: 700;
     letter-spacing: -0.02em;
 }
 
-.md-grid {
-    max-width: 1200px;
+.md-typeset {
+    font-size: 0.9rem;
+    line-height: 1.6;
 }
 
-/* Glassmorphism for cards */
-.md-typeset .grid.cards > ul > li {
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.05);
+/* IBM Carbon cards */
+.md-typeset .grid.cards>ul>li {
+    border: 1px solid rgba(120, 169, 255, 0.2);
+    background: linear-gradient(135deg, rgba(38, 38, 38, 0.9) 0%, rgba(50, 50, 50, 0.8) 100%);
     backdrop-filter: blur(10px);
-    border-radius: 16px;
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
-.md-typeset .grid.cards > ul > li:hover {
+.md-typeset .grid.cards>ul>li:hover {
     transform: translateY(-5px);
-    box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+    box-shadow: 0 10px 30px rgba(15, 98, 254, 0.15);
+    border-color: rgba(120, 169, 255, 0.5);
 }
 
-/* Custom Admonition Styles */
-.md-typeset .admonition, 
+/* IBM-style admonitions */
+.md-typeset .admonition,
 .md-typeset details {
-    border-radius: 8px;
-    box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+    border-radius: 0;
+    border-left: 4px solid #0f62fe;
+    background-color: #262626;
+    box-shadow: none;
 }
 
 /* Code block rounded corners */
-.md-typeset pre > code {
+.md-typeset pre>code {
     border-radius: 8px;
+}
+
+/* Mermaid diagrams - larger and centered */
+.mermaid {
+    font-size: 16px;
+    display: flex;
+    justify-content: center;
+    margin: 2rem 0;
+}
+
+.mermaid svg {
+    max-width: 100%;
+    height: auto;
+}
+
+/* Tables responsive */
+.md-typeset table:not([class]) {
+    font-size: 0.85rem;
+    display: block;
+    overflow-x: auto;
+}
+
+/* Better mobile navigation */
+@media screen and (max-width: 76.1875em) {
+    .md-nav {
+        background-color: var(--md-default-bg-color);
+    }
+}
+
+/* Content container fills viewport */
+.md-container {
+    max-width: 100% !important;
+}
+
+/* Ensure content is readable on all screens */
+.md-typeset p,
+.md-typeset li {
+    max-width: 80ch;
+}
+
+/* Code blocks don't exceed viewport */
+.md-typeset pre {
+    overflow-x: auto;
 }

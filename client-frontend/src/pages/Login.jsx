@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import {
     Box,
     Typography,
@@ -256,12 +256,30 @@ const Login = () => {
                         {isLoading ? <CircularProgress size={24} sx={{ color: '#1a1a2e' }} /> : 'Sign In'}
                     </Button>
 
+                    {/* Sign Up Link */}
+                    <Typography
+                        align="center"
+                        sx={{ mt: 3, color: 'rgba(255, 255, 255, 0.6)' }}
+                    >
+                        Don't have an account?{' '}
+                        <Link
+                            to="/signup"
+                            style={{
+                                color: '#d4af37',
+                                textDecoration: 'none',
+                                fontWeight: 600
+                            }}
+                        >
+                            Sign Up
+                        </Link>
+                    </Typography>
+
                     <Typography
                         variant="caption"
                         align="center"
                         sx={{
                             display: 'block',
-                            mt: 4,
+                            mt: 3,
                             color: 'rgba(255, 255, 255, 0.3)',
                             fontSize: '0.75rem'
                         }}

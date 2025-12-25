@@ -1,49 +1,79 @@
-# Welcome to Ceph Hub
+# Ceph-hub
 
-<div class="grid cards" markdown>
+<div align="center">
 
--   :material-server-network: **Multi-Cluster Management**
-    ---
-    Unify your Ceph infrastructure. Monitor and manage multiple independent clusters from a single, stunning interface.
+**Enterprise-Grade Ceph Management Platform**
 
--   :material-rocket-launch: **Automated Provisioning**
-    ---
-    Deploy production-ready Ceph clusters in minutes using intuitive wizards or specification files.
-
--   :material-chart-line: **Real-Time Monitoring**
-    ---
-    Gain deep insights into cluster health, performance, and usage with integrated Grafana dashboards.
-
--   :material-console: **Web Terminal**
-    ---
-    Execute complex Ceph commands directly from your browser with a fully-featured terminal emulator.
+Monitor • Provision • Operate multiple Ceph clusters from a single, unified control plane.
 
 </div>
 
-<br>
+---
 
-**Ceph Hub** is a modern, enterprise-grade management platform designed to simplify the complexities of deploying and maintaining Ceph storage clusters. Built with a focus on user experience and visual excellence, it bridges the gap between powerful command-line capabilities and intuitive visual management.
+## ✨ Why Ceph Hub?
 
-## Key Capabilities
+<div class="grid cards" markdown>
 
-!!! tip "Premium Experience"
-    Ceph Hub creates a seamless "Single Pane of Glass" experience for storage administrators.
+-   :material-server-network:{ .lg .middle } **Multi-Cluster Management**
+    ---
+    Monitor and manage multiple independent Ceph clusters from a single **single-pane-of-glass** dashboard.
 
-*   **Centralized Control**: View the status of all your clusters at a glance.
-*   **Cluster Images**: Create reusable templates to standardize your deployments.
-*   **Deep Disk Integration**: Advanced tools for disk cleaning and preparation.
-*   **Secure Architecture**: Role-based access control and secure SSH orchestration.
-*   **Developer Friendly**: Extensive REST API for automation and integration.
+-   :material-rocket-launch:{ .lg .middle } **Automated Provisioning**
+    ---
+    Deploy production-ready Ceph clusters in minutes using **guided wizards** or **declarative spec files**.
 
-## Getting Started
+-   :material-chart-line:{ .lg .middle } **Real-Time Monitoring**
+    ---
+    Visualize cluster health, performance, capacity, and IOPS with **built-in Grafana dashboards**.
 
-Ready to take control of your storage?
+-   :material-console:{ .lg .middle } **Web Terminal**
+    ---
+    Run Ceph CLI commands directly from your browser with a secure, fully-featured terminal.
+
+</div>
+
+---
+
+## 🧠 What Is Ceph Hub?
+
+!!! info "Designed for Operators & Platform Teams"
+    **Ceph Hub** is a modern, enterprise-grade management platform built to simplify the **entire lifecycle** of Ceph storage — from provisioning to day-2 operations.
+
+It bridges the gap between **powerful CLI workflows** and **intuitive visual management**, enabling teams to operate Ceph at scale with confidence.
+
+---
+
+## 🛠 Key Capabilities
+
+!!! tip "Single Pane of Glass Experience"
+    Everything you need to manage Ceph — **clusters, disks, users, metrics, and automation** — in one place.
+
+- **📊 Centralized Control**
+  View health, capacity, alerts, and status of all clusters at a glance.
+
+- **📦 Cluster Images**
+  Create reusable cluster templates to standardize deployments across environments.
+
+- **💽 Deep Disk Integration**
+  Advanced disk discovery, cleaning, and preparation tools for bare-metal environments.
+
+- **🔐 Secure Architecture**
+  Role-based access control (RBAC) with secure SSH orchestration.
+
+- **🧩 Developer-Friendly APIs**
+  Comprehensive REST APIs for automation, CI/CD, and platform integrations.
+
+---
+
+## 🚦 Getting Started
+
+Ready to take control of your Ceph infrastructure?
+
+<div class="grid" markdown>
 
 [Install Ceph Hub](installation.md){ .md-button .md-button--primary }
 [Explore Features](features/multi-cluster.md){ .md-button }
 
----
+</div>
 
-<center>
-    <small>Documentation built with MkDocs Material</small>
-</center>
+---

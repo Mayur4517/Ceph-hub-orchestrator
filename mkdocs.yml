@@ -1,52 +1,38 @@
-site_name: Ceph Hub
-site_url: https://example.com/ceph-hub/
+site_name: Ceph-hub - Ceph's multi-cluster Orchestrator
 site_description: A comprehensive multi-cluster management platform for Ceph.
-site_author: Mayur4517
-
-repo_name: Mayur4517/Ceph-hub-Dashboard
-repo_url: https://github.com/Mayur4517/Ceph-hub-Dashboard
 
 theme:
   name: material
   custom_dir: overrides
+  favicon: assets/favicon.ico
+
+  font:
+    text: Roboto
+    code: Roboto Mono
+
   features:
     - navigation.tabs
     - navigation.tabs.sticky
     - navigation.sections
     - navigation.expand
     - navigation.indexes
-    - toc.follow
     - navigation.top
+    - toc.follow
     - search.suggest
     - search.highlight
     - content.tabs.link
     - content.code.copy
     - content.action.edit
+
   palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
-      primary: indigo
-      accent: deep purple
-      toggle:
-        icon: material/weather-sunny
-        name: Switch to dark mode
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
-      primary: deep purple
-      accent: indigo
-      toggle:
-        icon: material/weather-night
-        name: Switch to light mode
-  font:
-    text: Roboto
-    code: Roboto Mono
-  favicon: assets/favicon.ico
-  logo: assets/logo.png
+    # IBM Carbon Design - Dark Theme
+    - scheme: slate
+      primary: blue
+      accent: light blue
 
 markdown_extensions:
   - admonition
   - pymdownx.details
-  - pymdownx.superfences
   - pymdownx.highlight:
       anchor_linenums: true
       line_spans: __span
@@ -55,22 +41,38 @@ markdown_extensions:
   - pymdownx.snippets
   - pymdownx.tabbed:
       alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - attr_list
   - md_in_html
 
 extra_css:
   - stylesheets/extra.css
 
+extra_javascript:
+  - https://unpkg.com/mermaid@10/dist/mermaid.min.js
+  - javascripts/mermaid-init.js
+
 nav:
   - Home: index.md
   - Installation: installation.md
   - System Architecture:
-    - Overview: architecture.md
-    - Internals & Deep Dive: features/internals.md
+      - Overview: architecture.md
+      - Internals & Deep Dive: features/internals.md
   - User Guide:
-    - Multi-Cluster Management: features/multi-cluster.md
-    - Provisioning: features/provisioning.md
-    - Cluster Images: features/images.md
-    - Monitoring: features/monitoring.md
-    - Terminal Access: features/terminal.md
+      - Multi-Cluster Management: features/multi-cluster.md
+      - Provisioning: features/provisioning.md
+      - Cluster Images: features/images.md
+      - Monitoring: features/monitoring.md
+      - Terminal Access: features/terminal.md
+  - Client:
+      - Registration & Login: user-access.md
+      - Client Console Guide: client.md
+  - Troubleshooting: troubleshooting.md
   - CLI Reference: cli.md

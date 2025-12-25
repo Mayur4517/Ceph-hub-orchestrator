@@ -73,10 +73,10 @@ app.use(cors());
 // app.use(express.json()); // Moved below Grafana proxy to avoid body consumption
 
 // CRITICAL: Proxy Grafana requests BEFORE static file serving
-console.log('[BACKEND] Setting up Grafana proxy at /grafana -> http://127.0.0.1:3001');
+console.log('[BACKEND] Setting up Grafana proxy at /grafana -> http://127.0.0.1:3000');
 
 const grafanaProxy = createProxyMiddleware({
-    target: 'http://127.0.0.1:3001',
+    target: 'http://127.0.0.1:3000',
     changeOrigin: true,
     ws: true,
     timeout: 30000,
@@ -216,11 +216,11 @@ const { Pool } = require('pg');
 
 // Database connection
 const pool = new Pool({
-    user: 'postgres',
-    host: 'localhost',
-    database: 'ceph_hub',
-    password: 'postgres', // Using trusted auth locally, but good to have
-    port: 5432,
+    user: process.env.DB_USER || 'postgres',
+    host: process.env.DB_HOST || 'localhost',
+    database: process.env.DB_NAME || 'ceph_hub',
+    password: process.env.DB_PASSWORD || 'postgres',
+    port: parseInt(process.env.DB_PORT || '5432'),
 });
 
 // Helper to sync file-based data to DB (Migration/Sync)
@@ -1363,6 +1363,75 @@ app.post('/api/auth/login', async (req, res) => {
     } catch (err) {
         console.error('Login error:', err.message);
         res.status(500).json({ error: err.message });
+    }
+});
+
+// Auth: Register new user
+app.post('/api/auth/register', async (req, res) => {
+    try {
+        const { username, email, password, name, role } = req.body || {};
+
+        console.log('=== REGISTRATION DEBUG ===');
+        console.log('Full request body:', JSON.stringify(req.body, null, 2));
+        console.log('Received role field:', role);
+        console.log('Role type:', typeof role);
+
+        // Validation
+        if (!username || !email || !password || !name) {
+            return res.status(400).json({ error: 'All fields are required' });
+        }
+
+        // Validate role
+        const userRole = role === 'admin' ? 'admin' : 'client';
+        console.log('role === "admin"?', role === 'admin');
+        console.log('Final userRole:', userRole);
+        console.log('========================');
+
+        // Password strength validation
+        if (password.length < 8) {
+            return res.status(400).json({ error: 'Password must be at least 8 characters long' });
+        }
+
+        // Check if username already exists
+        const existingUser = await pool.query('SELECT id FROM tenants WHERE id = $1', [username]);
+        if (existingUser.rows.length > 0) {
+            return res.status(409).json({ error: 'Username already exists' });
+        }
+
+        // Check if email already exists
+        const existingEmail = await pool.query('SELECT id FROM tenants WHERE email = $1', [email]);
+        if (existingEmail.rows.length > 0) {
+            return res.status(409).json({ error: 'Email already registered' });
+        }
+
+        // Hash password
+        const password_hash = bcrypt.hashSync(password, 10);
+
+        // Insert new user
+        const result = await pool.query(
+            'INSERT INTO tenants (id, name, email, role, password_hash) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email, role',
+            [username, name, email, userRole, password_hash]
+        );
+
+        const newUser = result.rows[0];
+
+        // Generate JWT token for immediate login
+        const token = jwt.sign({ username: newUser.id }, JWT_SECRET, { expiresIn: '8h' });
+
+        console.log(`[REGISTER] New user created: ${username} (${userRole})`);
+
+        res.status(201).json({
+            token,
+            user: {
+                id: newUser.id,
+                name: newUser.name,
+                email: newUser.email,
+                role: newUser.role
+            }
+        });
+    } catch (err) {
+        console.error('Registration error:', err.message);
+        res.status(500).json({ error: 'Registration failed: ' + err.message });
     }
 });
 

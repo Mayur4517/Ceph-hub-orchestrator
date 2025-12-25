@@ -59,36 +59,33 @@ force_set_password() {
     if [ "$user_exists" = "null" ]; then
         log "User '$username' does not exist, creating..."
         ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
-            "echo '$new_password' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-create $username administrator -i /tmp/pass.txt'" \
+            "echo '$new_password' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-create $username administrator -i /tmp/pass.txt && rm -f /tmp/pass.txt'" \
             2>&1 | grep -v "Inferring\|Using\|docker.io" >&2
     else
-        # Use bash to create file inside container and set password
+        # Set password WITHOUT --force-password to avoid disabling user
+        log "Updating password for existing user '$username'..."
         ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
-            "echo '$new_password' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-set-password $username --force-password -i /tmp/pass.txt && rm -f /tmp/pass.txt'" \
+            "echo '$new_password' | cephadm shell -- bash -c 'cat > /tmp/pass.txt && ceph dashboard ac-user-set-password $username -i /tmp/pass.txt && rm -f /tmp/pass.txt'" \
             2>&1 | grep -v "Inferring\|Using\|docker.io" >&2
     fi
     
     if [ $? -eq 0 ]; then
         log "✓ Password updated successfully for '$username' on '$cluster_name'"
         
-        # CRITICAL: Always enable the user after password change
-        # The --force-password flag disables the user as a security measure
-        log "Enabling user '$username'..."
-        ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
-            "cephadm shell -- ceph dashboard ac-user-enable $username" \
-            2>&1 | grep -v "Inferring\|Using\|docker.io" >&2
+        # Verify user is enabled (should already be enabled)
+        local user_status
+        user_status=$(ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
+            "cephadm shell -- ceph dashboard ac-user-show $username 2>/dev/null" 2>/dev/null || echo "null")
         
-        if [ $? -eq 0 ]; then
-            log "✓ User '$username' enabled successfully"
+        if echo "$user_status" | jq -e '.enabled == true' >/dev/null 2>&1; then
+            log "✓ User '$username' is enabled and ready"
         else
-            log "⚠ Warning: Could not enable user '$username', may need manual enable"
+            log "⚠ Warning: User appears disabled, enabling now..."
+            ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
+                "cephadm shell -- ceph dashboard ac-user-enable $username" \
+                2>&1 | grep -v "Inferring\|Using\|docker.io" >&2
+            log "✓ User enabled"
         fi
-        
-        # Set pwdUpdateRequired to false to prevent forced password change
-        log "Disabling password update requirement..."
-        ssh -o StrictHostKeyChecking=no root@"$mgr_ip" \
-            "cephadm shell -- ceph dashboard ac-user-set-password-hash $username -i <(ceph dashboard ac-user-show $username | jq -r .password)" \
-            2>&1 | grep -v "Inferring\|Using\|docker.io" >&2 || true
         
         return 0
     else

@@ -389,7 +389,7 @@ const AdminDashboard = ({ clusters, onLogout, mode, toggleTheme }) => {
     const [activeTab, setActiveTab] = useState('dashboard');
 
     return (
-        <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', display: 'flex' }}>
+        <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', display: 'flex', overflow: 'hidden' }}>
             {/* Sidebar */}
             <Sidebar
                 activeTab={activeTab}
@@ -400,8 +400,14 @@ const AdminDashboard = ({ clusters, onLogout, mode, toggleTheme }) => {
             />
 
             {/* Main Content */}
-            <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-                <Box sx={{ p: 4 }}>
+            <Box sx={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'auto',
+                height: '100vh'
+            }}>
+                <Box sx={{ p: 4, paddingTop: 3 }}>
                     {/* Dashboard Header */}
                     <Box sx={{ mb: 4 }}>
                         <Typography variant="h4" fontWeight={700} gutterBottom>
