@@ -405,7 +405,8 @@ const AdminDashboard = ({ clusters, onLogout, mode, toggleTheme }) => {
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'auto',
-                height: '100vh'
+                height: '100vh',
+                marginLeft: '256px'  // Account for fixed sidebar
             }}>
                 <Box sx={{ p: 4, paddingTop: 3 }}>
                     {/* Dashboard Header */}

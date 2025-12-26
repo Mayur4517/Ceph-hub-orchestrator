@@ -325,7 +325,8 @@ const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'auto',
-                height: '100vh'
+                height: '100vh',
+                marginLeft: '256px'  // Account for fixed sidebar
             }}>
                 <Box sx={{ p: 4, flex: 1, maxWidth: 1600, width: '100%', mx: 'auto' }}>
                     {renderContent()}
