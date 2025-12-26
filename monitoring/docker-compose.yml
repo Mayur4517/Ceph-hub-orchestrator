@@ -22,6 +22,7 @@ services:
   grafana:
     image: grafana/grafana:latest
     container_name: ceph-hub-grafana
+    restart: unless-stopped
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning
       - grafana_data:/var/lib/grafana
