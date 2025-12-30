@@ -1,0 +1,7 @@
+{
+    "poolName": "rbd_pool",
+    "name": "testimg1",
+    "size": "2",
+    "client_node_id": 1,
+    "protocol": "native_rbd"
+}

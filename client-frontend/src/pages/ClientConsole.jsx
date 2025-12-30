@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+import VmDetailsPage from '../components/storage/VmDetailsPage';
 import { Box, Typography, Button, Grid, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
 import {
     Add as PlusIcon,
@@ -21,6 +23,10 @@ import ConnectWizard from '../components/Resources/ConnectWizard';
 import OSDListDialog from '../components/Dashboard/OSDListDialog';
 import GrafanaClusterPanels from '../components/dashboard/GrafanaClusterPanels';
 import ClientNodesTab from '../components/storage/ClientNodesTab';
+import BlockStorageTab from '../components/storage/BlockStorageTab';
+import ObjectStorageTab from '../components/storage/ObjectStorageTab';
+import FilesystemTab from '../components/storage/FilesystemTab';
+import HypervisorVMsTab from '../components/storage/HypervisorVMsTab';
 
 import { useTheme } from '@mui/material/styles';
 
@@ -80,14 +86,54 @@ const NoClusterState = () => {
             </Box>
         </Box>
     );
-};
+}
 
 const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
-    const [activeTab, setActiveTab] = useState('dashboard');
-    const [hosts, setHosts] = useState([]);
+    const location = useLocation();
+    const [activeTab, setActiveTab] = useState('overview');
+
+    useEffect(() => {
+        if (location.state?.activeTab) {
+            setActiveTab(location.state.activeTab);
+        }
+    }, [location.state]);
+    const [clusterInfo, setClusterInfo] = useState(null);
+    const [stats, setStats] = useState(null);
+
+    // Hypervisor VMs view state
+    const [showHypervisorVMs, setShowHypervisorVMs] = useState(false);
+    const [selectedHypervisorId, setSelectedHypervisorId] = useState(null);
     const [disks, setDisks] = useState([]);
     const [buckets, setBuckets] = useState([]);
     const [fileSystems, setFileSystems] = useState([]);
+    // New state for VM details drawer
+    const [selectedVM, setSelectedVM] = useState(null);
+    const [showVmDetails, setShowVmDetails] = useState(false);
+
+    // Load cluster data from API
+    React.useEffect(() => {
+        const loadClusterData = async () => {
+            try {
+                const token = localStorage.getItem('ceph_hub_token');
+                const res = await fetch('/api/users/me/cluster', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    console.log('[ClientConsole] Cluster data loaded:', data);
+                    // API returns { cluster: {...} } so extract .cluster
+                    // Cluster is now a prop, not state
+                } else {
+                    console.error('[ClientConsole] Failed to load cluster, status:', res.status);
+                }
+            } catch (err) {
+                console.error('[ClientConsole] Error loading cluster:', err);
+            } finally {
+                setLoading(false);
+            }
+        };
+        loadClusterData();
+    }, []);
 
     // Extract cluster metrics from cluster prop
     const formatBytes = (bytes, decimals = 2) => {
@@ -259,37 +305,90 @@ const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
             return <GrafanaClusterPanels clusterName={cluster?.name || cluster?.id} />;
         }
 
-        if (['block', 'object', 'cephfs'].includes(activeTab)) {
-            const items = activeTab === 'block' ? disks : activeTab === 'object' ? buckets : fileSystems;
-            const title = activeTab === 'block' ? 'Block Volumes' : activeTab === 'object' ? 'Object Store' : 'File Systems';
-            const desc = activeTab === 'block' ? 'Manage RBD images and NVMe namespaces.' : activeTab === 'object' ? 'S3-compatible buckets.' : 'Distributed POSIX file systems.';
+        if (activeTab === 'block') {
+            return <BlockStorageTab />;
+        }
 
+        if (activeTab === 'object') {
+            return <ObjectStorageTab />;
+        }
+
+        if (activeTab === 'nodes') {
+            if (showHypervisorVMs) {
+                return (
+                    <>
+                        {showVmDetails && selectedVM ? (
+                            <VmDetailsPage
+                                vm={selectedVM}
+                                nodeId={selectedHypervisorId}
+                                onBack={() => setShowVmDetails(false)}
+                            />
+                        ) : (
+                            <HypervisorVMsTab
+                                nodeId={selectedHypervisorId}
+                                onBack={() => {
+                                    setShowHypervisorVMs(false);
+                                    setSelectedHypervisorId(null);
+                                }}
+                                onSelectVM={(vm) => {
+                                    setSelectedVM(vm);
+                                    setShowVmDetails(true);
+                                }}
+                            />
+                        )}
+                    </>
+                );
+            }
             return (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
-                        <Box>
-                            <Typography variant="h6" fontWeight={600}>{title}</Typography>
-                            <Typography variant="body2" color="text.secondary">{desc}</Typography>
-                        </Box>
-                        <Button variant="contained" startIcon={<PlusIcon />} onClick={() => setModalOpen(true)} disableElevation>
-                            Create
-                        </Button>
-                    </Box>
-
-                    <ResourceTable
-                        mode={activeTab}
-                        items={items}
-                        onConnect={(item) => setConnectResource(item)}
-                    />
-                </Box>
+                <ClientNodesTab
+                    onSelectHypervisor={(nodeId) => {
+                        setSelectedHypervisorId(nodeId);
+                        setShowHypervisorVMs(true);
+                    }}
+                />
             );
         }
 
+        if (activeTab === 'cephfs') {
+            return <FilesystemTab />;
+        }
+
         if (activeTab === 'compute') {
+            console.log('[DEBUG] Compute tab - showHypervisorVMs:', showHypervisorVMs, 'selectedId:', selectedHypervisorId);
+            if (showHypervisorVMs) {
+                return (
+                    <>
+                        {showVmDetails && selectedVM ? (
+                            <VmDetailsPage
+                                vm={selectedVM}
+                                nodeId={selectedHypervisorId}
+                                onBack={() => setShowVmDetails(false)}
+                            />
+                        ) : (
+                            <HypervisorVMsTab
+                                nodeId={selectedHypervisorId}
+                                onBack={() => {
+                                    console.log('[DEBUG] Back button clicked from VMs - returning to compute nodes');
+                                    setShowHypervisorVMs(false);
+                                    setSelectedHypervisorId(null);
+                                }}
+                                onSelectVM={(vm) => {
+                                    setSelectedVM(vm);
+                                    setShowVmDetails(true);
+                                }}
+                            />
+                        )}
+                    </>
+                );
+            }
             return (
-                <Box sx={{ width: '100%' }}>
-                    <ClientNodesTab />
-                </Box>
+                <ClientNodesTab
+                    onSelectHypervisor={(nodeId) => {
+                        console.log('[DEBUG] Hypervisor selected from compute tab, nodeId:', nodeId);
+                        setSelectedHypervisorId(nodeId);
+                        setShowHypervisorVMs(true);
+                    }}
+                />
             );
         }
 
@@ -342,14 +441,13 @@ const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
                     if (activeTab === 'block') setDisks([...disks, item]);
                     if (activeTab === 'object') setBuckets([...buckets, item]);
                     if (activeTab === 'cephfs') setFileSystems([...fileSystems, item]);
-                    if (activeTab === 'compute') setHosts([...hosts, item]);
+                    // Compute nodes managed by ClientNodesTab
                 }}
             />
 
             <ConnectWizard
                 resource={connectResource}
                 type={activeTab}
-                hosts={hosts}
                 rgwEndpoint={cluster?.rgw_endpoint_url}
                 isOpen={!!connectResource}
                 onClose={() => setConnectResource(null)}

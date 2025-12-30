@@ -5,7 +5,7 @@ Cluster Images are a powerful feature in Ceph Hub that allows you to template yo
 ## Concept
 
 A Cluster Image encapsulates:
-*   **Version**: Ceph version (e.g., Quincy 17.2.6).
+*   **Version**: costomized UI on Tentacle version.
 *   **Topology**: Number of MONs, MGRs, and OSD/Device mappings.
 *   **Configuration**: `ceph.conf` settings using the Config database.
 

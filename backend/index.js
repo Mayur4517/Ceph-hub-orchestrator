@@ -14,6 +14,7 @@ const { Server } = require('socket.io');
 const pty = require('node-pty');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const fileUpload = require('express-fileupload');
 
 process.on('uncaughtException', (err) => {
     console.error('UNCAUGHT EXCEPTION:', err);
@@ -104,6 +105,7 @@ app.use('/grafana', grafanaProxy);
 
 // Use express.json() AFTER proxy, so proxy receives raw stream for /grafana
 app.use(express.json());
+app.use(fileUpload());
 
 // Mount client storage routes
 const clientStorageRoutes = require('./routes/client-storage');

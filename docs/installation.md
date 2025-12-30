@@ -84,7 +84,7 @@ firewall-cmd --permanent --add-port=4000/tcp
 firewall-cmd --reload
 ```
 
-
+s
 ## Troubleshooting
 
 ### "Backend not starting"

@@ -51,13 +51,7 @@ Ceph Hub is a centralized management platform for multiple Ceph storage clusters
 - CPU: 4 cores
 - RAM: 8 GB
 - Disk: 50 GB (for OS + application)
-- OS: Rocky Linux 9 / AlmaLinux 9 / RHEL 9 / Ubuntu 22.04
-
-**Recommended:**
-- CPU: 8+ cores
-- RAM: 16 GB
-- Disk: 100 GB SSD
-- Network: 10 Gbps to Ceph cluster network
+- OS: Ubuntu 22.04
 
 ### Ceph Cluster Node Requirements
 
@@ -65,7 +59,7 @@ Ceph Hub is a centralized management platform for multiple Ceph storage clusters
 - CPU: 4+ cores
 - RAM: 8+ GB
 - Disk: At least one empty disk for OSDs
-- OS: Rocky Linux 9 / AlmaLinux 9 / RHEL 9
+- OS: ubuntu
 - Network: Accessible from Hub node
 
 ### Network Requirements
@@ -122,7 +116,7 @@ node index.js
 ```bash
 # Rocky Linux / AlmaLinux / RHEL
 curl -sL https://rpm.nodesource.com/setup_18.x | sudo bash -
-sudo dnf install -y nodejs
+sudo apt install -y nodejs
 
 # Ubuntu
 curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -

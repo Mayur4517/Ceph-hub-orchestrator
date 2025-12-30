@@ -6,6 +6,10 @@ import Login from './pages/Login';
 import Signup from './pages/Signup';
 import ClientConsole from './pages/ClientConsole';
 import AdminDashboard from './pages/AdminDashboard';
+import S3UserDetailsPage from './pages/S3UserDetailsPage';
+import S3BucketObjectsPage from './pages/S3BucketObjectsPage';
+import HypervisorVMsPage from './pages/HypervisorVMsPage';
+import ClientLayout from './components/Layout/ClientLayout';
 
 // Protected Route Component
 function ProtectedRoute({ children, allowedRoles }) {
@@ -210,7 +214,7 @@ function App() {
             }
           />
 
-          {/* Protected Client Route */}
+          {/* Protected Client Routes */}
           <Route
             path="/client"
             element={
@@ -220,6 +224,50 @@ function App() {
                   toggleTheme={toggleTheme}
                   onLogout={handleLogout}
                 />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Object Storage User Details Route */}
+          <Route
+            path="/client/storage/object/user/:userId"
+            element={
+              <ProtectedRoute allowedRoles={['client']}>
+                <ClientLayout
+                  mode={mode}
+                  toggleTheme={toggleTheme}
+                  onLogout={handleLogout}
+                  activeTab="object"
+                >
+                  <S3UserDetailsPage />
+                </ClientLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Object Storage Bucket Browser Route */}
+          <Route
+            path="/client/storage/object/user/:userId/bucket/:bucketId"
+            element={
+              <ProtectedRoute allowedRoles={['client']}>
+                <ClientLayout
+                  mode={mode}
+                  toggleTheme={toggleTheme}
+                  onLogout={handleLogout}
+                  activeTab="object"
+                >
+                  <S3BucketObjectsPage />
+                </ClientLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Hypervisor VMs Route */}
+          <Route
+            path="/client/storage/compute/hypervisor/:nodeId"
+            element={
+              <ProtectedRoute allowedRoles={['client']}>
+                <HypervisorVMsPage />
               </ProtectedRoute>
             }
           />

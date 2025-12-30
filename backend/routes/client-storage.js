@@ -54,7 +54,9 @@ async function executeOnNode(nodeId, scriptContent, args = []) {
                 stream.on('close', (code, signal) => {
                     conn.end();
                     if (code !== 0) {
-                        reject(new Error(`Script failed with code ${code}: ${stderr}`));
+                        // Include stdout in error message because some scripts print JSON error to stdout
+                        const output = stderr || stdout || 'No output';
+                        reject(new Error(`Script failed with code ${code}: ${output}`));
                     } else {
                         resolve({ stdout, stderr, code });
                     }
@@ -115,12 +117,17 @@ async function executeOnCluster(clusterId, scriptPath, args = []) {
 // Register a new client node
 router.post('/nodes/register', async (req, res) => {
     try {
-        const { ip_address, ssh_user, ssh_password, ssh_key_path, node_type } = req.body;
+        const { ip_address, ssh_user, ssh_password, ssh_key_path, node_type = 'client' } = req.body;
         const userId = req.currentUser.id;
         const clusterId = req.currentUser.assigned_cluster_id;
 
         if (!ip_address || !ssh_user) {
             return res.status(400).json({ error: 'Missing ip_address or ssh_user' });
+        }
+
+        // Validate node_type
+        if (!['client', 'hypervisor'].includes(node_type)) {
+            return res.status(400).json({ error: 'node_type must be either client or hypervisor' });
         }
 
         if (!ssh_password && !ssh_key_path) {
@@ -176,7 +183,7 @@ router.post('/nodes/register', async (req, res) => {
                 const scriptContent = await fs.readFile(path.join(SCRIPTS_DIR, 'hypervisor_detect.sh'), 'utf8');
                 const { stdout } = await executeOnNode(result.rows[0].id, scriptContent, []);
                 const hvData = JSON.parse(stdout.trim());
-                
+
                 if (hvData.has_libvirt) {
                     await pool.query(
                         'UPDATE client_nodes SET has_libvirt = $1, libvirt_uri = $2 WHERE id = $3',
@@ -202,7 +209,7 @@ router.get('/nodes', async (req, res) => {
     try {
         const userId = req.currentUser.id;
         const result = await pool.query(
-            'SELECT id, ip_address, ssh_user, hostname, nqn, status, last_seen, created_at FROM client_nodes WHERE user_id = $1',
+            'SELECT id, ip_address, ssh_user, hostname, nqn, status, node_type, last_seen, created_at FROM client_nodes WHERE user_id = $1',
             [userId]
         );
         res.json(result.rows);
@@ -247,13 +254,142 @@ router.get('/nodes/:id/vms', async (req, res) => {
             return res.status(404).json({ error: 'Hypervisor node not found' });
         }
 
-        const scriptContent = await fs.readFile(path.join(SCRIPTS_DIR, 'hypervisor_detect.sh'), 'utf8');
+        const scriptContent = await fs.readFile(path.join(SCRIPTS_DIR, 'client_list_vms.sh'), 'utf8');
         const { stdout } = await executeOnNode(id, scriptContent, []);
         const result = JSON.parse(stdout.trim());
 
         res.json({ vms: result.vms || [] });
     } catch (err) {
         console.error('Get VMs error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Get disks for a specific VM on a hypervisor node
+router.get('/nodes/:id/vms/:vmId/disks', async (req, res) => {
+    try {
+        const userId = req.currentUser.id;
+        const { id, vmId } = req.params;
+        // Verify node belongs to user and is hypervisor
+        const nodeResult = await pool.query(
+            'SELECT * FROM client_nodes WHERE id = $1 AND user_id = $2 AND node_type = $3',
+            [id, userId, 'hypervisor']
+        );
+        if (nodeResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Hypervisor node not found' });
+        }
+        // Execute disk info script on the node
+        const scriptPath = path.join(SCRIPTS_DIR, 'hypervisor_disk_info.sh');
+        const scriptContent = await fs.readFile(scriptPath, 'utf8');
+        const { stdout } = await executeOnNode(id, scriptContent, [vmId]);
+        const result = JSON.parse(stdout.trim());
+        res.json({ disks: result.disks || [] });
+    } catch (err) {
+        console.error('Get VM disks error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Attach existing RBD image to VM
+router.post('/nodes/:id/vms/:vmId/attach-disk', async (req, res) => {
+    try {
+        const userId = req.currentUser.id;
+        const { id, vmId } = req.params;
+        const { pool: poolName, image } = req.body;
+
+        if (!poolName || !image) {
+            return res.status(400).json({ error: 'Pool and image name are required' });
+        }
+
+        // Verify hypervisor node
+        const nodeResult = await pool.query(
+            'SELECT * FROM client_nodes WHERE id = $1 AND user_id = $2 AND node_type = $3',
+            [id, userId, 'hypervisor']
+        );
+        if (nodeResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Hypervisor node not found' });
+        }
+
+        const scriptPath = path.join(SCRIPTS_DIR, 'hypervisor_attach_existing_rbd.sh');
+        const scriptContent = await fs.readFile(scriptPath, 'utf8');
+
+        // Execute script on hypervisor
+        // Script usage: --vm <vm> --pool <pool> --image <image> [--user <user>]
+        const args = [
+            '--vm', vmId,
+            '--pool', poolName,
+            '--image', image,
+            '--user', 'dashboard_client' // Using dashboard_client user from hypervisor
+        ];
+
+        const { stdout } = await executeOnNode(id, scriptContent, args);
+        try {
+            const result = JSON.parse(stdout.trim());
+            if (result.status === 'success') {
+                res.json(result);
+            } else {
+                res.status(500).json({ error: result.message || 'Attach failed' });
+            }
+        } catch (e) {
+            res.status(500).json({ error: 'Invalid script output: ' + stdout });
+        }
+    } catch (err) {
+        console.error('Attach disk error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// List RBD images on a hypervisor node (for attach dialog)
+router.get('/nodes/:id/pools/:poolName/images', async (req, res) => {
+    try {
+        const { id, poolName } = req.params;
+        const userId = req.currentUser.id;
+
+        // Verify hypervisor node
+        const nodeResult = await pool.query(
+            'SELECT * FROM client_nodes WHERE id = $1 AND user_id = $2 AND node_type = $3',
+            [id, userId, 'hypervisor']
+        );
+        if (nodeResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Hypervisor node not found' });
+        }
+
+        const scriptPath = path.join(SCRIPTS_DIR, 'hypervisor_list_rbd_images.sh');
+
+        // Execute script
+        const { stdout } = await executeOnNode(id, await fs.readFile(scriptPath, 'utf8'), [poolName]);
+
+        try {
+            const lines = stdout.split('\n');
+            const images = [];
+            const attached = new Set();
+            let section = '';
+
+            for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed) continue;
+                if (trimmed === '---IMAGES---') {
+                    section = 'images';
+                } else if (trimmed === '---ATTACHED---') {
+                    section = 'attached';
+                } else {
+                    if (section === 'images') images.push(trimmed);
+                    if (section === 'attached') attached.add(trimmed);
+                }
+            }
+
+            const result = images.map(img => ({
+                name: img,
+                attached: attached.has(img)
+            }));
+
+            res.json({ images: result });
+        } catch (e) {
+            console.error('Failed to parse rbd output', stdout);
+            res.json({ images: [] });
+        }
+    } catch (err) {
+        console.error('List RBD images error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -342,31 +478,31 @@ router.post('/rbd/images', async (req, res) => {
 
             // Execute cluster script
             const scriptPath = path.join(SCRIPTS_DIR, 'cluster_create_disk.sh');
-        const args = [
-            '--pool', pool,
-            '--image', name,
-            '--size', size,
-            '--client-nqn', clientNqn,
-            '--gateway-ip', gatewayIp,
-            '--gateway-port', gatewayPort
-        ];
+            const args = [
+                '--pool', poolName,
+                '--image', name,
+                '--size', size,
+                '--client-nqn', clientNqn,
+                '--gateway-ip', gatewayIp,
+                '--gateway-port', gatewayPort
+            ];
 
-        const { stdout } = await executeOnCluster(clusterId, scriptPath, args);
-        const result = JSON.parse(stdout.trim());
+            const { stdout } = await executeOnCluster(clusterId, scriptPath, args);
+            const result = JSON.parse(stdout.trim());
 
-        if (result.status !== 'success') {
-            return res.status(500).json({ error: result.message });
-        }
+            if (result.status !== 'success') {
+                return res.status(500).json({ error: result.message });
+            }
 
-        // Save to database
-        const dbResult = await pool.query(
-            `INSERT INTO user_rbd_images (user_id, cluster_id, client_node_id, pool_name, image_name, size_gb, subsystem_nqn, status)
+            // Save to database
+            const dbResult = await pool.query(
+                `INSERT INTO user_rbd_images (user_id, cluster_id, client_node_id, pool_name, image_name, size_gb, subsystem_nqn, status)
              VALUES ($1, $2, $3, $4, $5, $6, $7, 'exported')
              RETURNING *`,
-            [userId, clusterId, client_node_id, pool, name, parseInt(size), result.subsystem_nqn]
-        );
+                [userId, clusterId, client_node_id, poolName, name, parseInt(size), result.subsystem_nqn]
+            );
 
-        res.json({ ...dbResult.rows[0], gateway_ip: gatewayIp, gateway_port: gatewayPort });
+            res.json({ ...dbResult.rows[0], gateway_ip: gatewayIp, gateway_port: gatewayPort });
         }
     } catch (err) {
         console.error('Create RBD image error:', err);
@@ -389,6 +525,78 @@ router.get('/rbd/images', async (req, res) => {
         );
         res.json(result.rows);
     } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Connect RBD image to client via NVMe/TCP
+router.post('/rbd/images/:id/connect-nvme', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { client_node_id } = req.body;
+        const userId = req.currentUser.id;
+
+        if (!client_node_id) {
+            return res.status(400).json({ error: 'client_node_id required' });
+        }
+
+        // Get image
+        const imageResult = await pool.query(
+            'SELECT * FROM user_rbd_images WHERE id = $1 AND user_id = $2',
+            [id, userId]
+        );
+        if (imageResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Image not found' });
+        }
+        const image = imageResult.rows[0];
+
+        // Get node
+        const nodeResult = await pool.query(
+            'SELECT * FROM client_nodes WHERE id = $1 AND user_id = $2',
+            [client_node_id, userId]
+        );
+        if (nodeResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Node not found' });
+        }
+        const node = nodeResult.rows[0];
+
+        if (node.node_type === 'hypervisor') {
+            return res.status(400).json({ error: 'Cannot connect directly to hypervisor. Use attach-vm instead.' });
+        }
+
+        // Get cluster gateway
+        const clusterResult = await pool.query('SELECT gateway_ip FROM clusters WHERE id = $1', [image.cluster_id]);
+        const gatewayIP = clusterResult.rows[0]?.gateway_ip || node.ip_address;
+
+        // Execute NVMe connect script
+        const scriptContent = await fs.readFile(path.join(SCRIPTS_DIR, 'client_nvme_connect.sh'), 'utf8');
+        const { stdout } = await executeOnNode(
+            client_node_id,
+            scriptContent,
+            [image.pool_name, image.image_name, gatewayIP, '4420']
+        );
+
+        const result = JSON.parse(stdout.trim());
+        if (result.status !== 'success') {
+            return res.status(500).json({ error: result.message });
+        }
+
+        // Update image
+        await pool.query(
+            `UPDATE user_rbd_images 
+             SET connected_node_id = $1, device_path = $2, connection_type = 'nvme-tcp', 
+                 status = 'connected', connected_at = NOW()
+             WHERE id = $3`,
+            [client_node_id, result.device_path, id]
+        );
+
+        res.json({
+            message: 'Image connected successfully',
+            device_path: result.device_path,
+            node: node.hostname || node.ip_address
+        });
+    } catch (err) {
+        console.error('Connect NVMe error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -621,6 +829,34 @@ router.post('/rgw/buckets', async (req, res) => {
         const userId = req.currentUser.id;
         const { rgw_user_id, bucket_name } = req.body;
 
+        // Get RGW user info for credentials
+        const userResult = await pool.query(
+            'SELECT access_key, secret_key, endpoint_url FROM user_rgw_users WHERE id = $1 AND user_id = $2',
+            [rgw_user_id, userId]
+        );
+
+        if (userResult.rows.length === 0) {
+            return res.status(404).json({ error: 'RGW User not found' });
+        }
+
+        const { access_key, secret_key, endpoint_url } = userResult.rows[0];
+
+        // Create bucket via S3
+        const { S3Client, CreateBucketCommand } = require('@aws-sdk/client-s3');
+        const s3Client = new S3Client({
+            endpoint: endpoint_url,
+            region: 'default',
+            credentials: {
+                accessKeyId: access_key,
+                secretAccessKey: secret_key
+            },
+            forcePathStyle: true
+        });
+
+        await s3Client.send(new CreateBucketCommand({
+            Bucket: bucket_name
+        }));
+
         const result = await pool.query(
             `INSERT INTO user_rgw_buckets (user_id, rgw_user_id, bucket_name)
              VALUES ($1, $2, $3)
@@ -630,7 +866,11 @@ router.post('/rgw/buckets', async (req, res) => {
 
         res.json(result.rows[0]);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('Create bucket error:', err);
+        const code = err.Code || err.name || 'UnknownError';
+        const message = err.message || code;
+        const status = (code === 'InvalidBucketName' || code === 'BucketAlreadyExists' || code === 'BucketAlreadyOwnedByYou') ? 400 : 500;
+        res.status(status).json({ error: message });
     }
 });
 
@@ -673,7 +913,7 @@ router.post('/cephfs/subvolumes', async (req, res) => {
 
         // Execute script
         const scriptPath = path.join(SCRIPTS_DIR, 'cephfs_create_share.sh');
-        const args = ['--share-name', shareName, '--mon-ip', monIp];
+        const args = ['--share-name', shareName, '--cluster', clusterId, '--mon-ip', monIp];
         if (fs_name) args.push('--fs-name', fs_name);
 
         const { stdout } = await executeOnCluster(clusterId, scriptPath, args);
@@ -764,6 +1004,192 @@ router.post('/cephfs/subvolumes/:id/connect', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('Mount CephFS error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ============= S3 OBJECT MANAGEMENT =============
+
+// List objects in a bucket
+router.get('/rgw/buckets/:bucketId/objects', async (req, res) => {
+    try {
+        const { bucketId } = req.params;
+        const { prefix = '' } = req.query;
+        const userId = req.currentUser.id;
+
+        // Get bucket info
+        const bucketResult = await pool.query(
+            'SELECT b.bucket_name, u.access_key, u.secret_key, u.endpoint_url FROM user_rgw_buckets b ' +
+            'JOIN user_rgw_users u ON b.rgw_user_id = u.id WHERE b.id = $1 AND u.user_id = $2',
+            [bucketId, userId]
+        );
+
+        if (bucketResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Bucket not found' });
+        }
+
+        const { bucket_name, access_key, secret_key, endpoint_url } = bucketResult.rows[0];
+
+        // Use AWS SDK to list objects
+        const { S3Client, ListObjectsV2Command } = require('@aws-sdk/client-s3');
+
+        const s3Client = new S3Client({
+            endpoint: endpoint_url,
+            region: 'default',
+            credentials: {
+                accessKeyId: access_key,
+                secretAccessKey: secret_key
+            },
+            forcePathStyle: true
+        });
+
+        const command = new ListObjectsV2Command({
+            Bucket: bucket_name,
+            Prefix: prefix,
+            Delimiter: '/'
+        });
+
+        const response = await s3Client.send(command);
+
+        // Format objects
+        const objects = [];
+
+        // Add folders (common prefixes)
+        if (response.CommonPrefixes) {
+            response.CommonPrefixes.forEach(p => {
+                objects.push({
+                    key: p.Prefix,
+                    type: 'folder',
+                    size: 0,
+                    last_modified: null
+                });
+            });
+        }
+
+        // Add files
+        if (response.Contents) {
+            response.Contents.forEach(obj => {
+                if (obj.Key !== prefix) {
+                    objects.push({
+                        key: obj.Key,
+                        type: 'file',
+                        size: obj.Size,
+                        last_modified: obj.LastModified
+                    });
+                }
+            });
+        }
+
+        res.json({ objects, prefix, truncated: response.IsTruncated || false });
+    } catch (err) {
+        console.error('List objects error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Upload object to bucket
+router.post('/rgw/buckets/:bucketId/upload', async (req, res) => {
+    try {
+        const { bucketId } = req.params;
+        const userId = req.currentUser.id;
+
+        if (!req.files || !req.files.file) {
+            return res.status(400).json({ error: 'No file provided' });
+        }
+
+        const file = req.files.file;
+        const key = req.body.key || file.name;
+
+        // Get bucket info
+        const bucketResult = await pool.query(
+            'SELECT b.bucket_name, u.access_key, u.secret_key, u.endpoint_url FROM user_rgw_buckets b ' +
+            'JOIN user_rgw_users u ON b.rgw_user_id = u.id WHERE b.id = $1 AND u.user_id = $2',
+            [bucketId, userId]
+        );
+
+        if (bucketResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Bucket not found' });
+        }
+
+        const { bucket_name, access_key, secret_key, endpoint_url } = bucketResult.rows[0];
+
+        // Use AWS SDK to upload
+        const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+
+        const s3Client = new S3Client({
+            endpoint: endpoint_url,
+            region: 'default',
+            credentials: {
+                accessKeyId: access_key,
+                secretAccessKey: secret_key
+            },
+            forcePathStyle: true
+        });
+
+        const command = new PutObjectCommand({
+            Bucket: bucket_name,
+            Key: key,
+            Body: file.data,
+            ContentType: file.mimetype
+        });
+
+        await s3Client.send(command);
+
+        res.json({ message: 'File uploaded successfully', key, size: file.size });
+    } catch (err) {
+        console.error('Upload error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Create folder
+router.post('/rgw/buckets/:bucketId/folder', async (req, res) => {
+    try {
+        const { bucketId } = req.params;
+        const { prefix } = req.body;
+        const userId = req.currentUser.id;
+
+        if (!prefix || !prefix.endsWith('/')) {
+            return res.status(400).json({ error: 'Invalid folder prefix' });
+        }
+
+        // Get bucket info
+        const bucketResult = await pool.query(
+            'SELECT b.bucket_name, u.access_key, u.secret_key, u.endpoint_url FROM user_rgw_buckets b ' +
+            'JOIN user_rgw_users u ON b.rgw_user_id = u.id WHERE b.id = $1 AND u.user_id = $2',
+            [bucketId, userId]
+        );
+
+        if (bucketResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Bucket not found' });
+        }
+
+        const { bucket_name, access_key, secret_key, endpoint_url } = bucketResult.rows[0];
+
+        // Use AWS SDK
+        const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+
+        const s3Client = new S3Client({
+            endpoint: endpoint_url,
+            region: 'default',
+            credentials: {
+                accessKeyId: access_key,
+                secretAccessKey: secret_key
+            },
+            forcePathStyle: true
+        });
+
+        const command = new PutObjectCommand({
+            Bucket: bucket_name,
+            Key: prefix,
+            Body: ''
+        });
+
+        await s3Client.send(command);
+
+        res.json({ message: 'Folder created successfully', prefix });
+    } catch (err) {
+        console.error('Create folder error:', err);
         res.status(500).json({ error: err.message });
     }
 });

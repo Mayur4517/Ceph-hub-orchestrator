@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.git/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+.env
+*.swp
+*.swo
+*~
+.DS_Store
+.vscode/
+.idea/
+*.zip

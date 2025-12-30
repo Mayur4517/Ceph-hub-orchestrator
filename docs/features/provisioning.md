@@ -8,7 +8,7 @@ Access the wizard by clicking **Provisioning > New Cluster** in the sidebar.
 
 ### Step 1: Cluster Details
 *   **Name**: Unique identifier for the cluster.
-*   **Version**: Select from stable Ceph releases (Quincy, Reef, Squid, etc.).
+*   **Version**: Costomizes build docker image with Tentacle(20.2.0) with branding.
 *   **Network**: Define the public and cluster networks (CIDR).
 
 ### Step 2: Host Selection
