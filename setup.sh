@@ -97,20 +97,27 @@ echo -e "${BLUE}Running as user:${NC}   $REAL_USER (via sudo)"
 echo ""
 
 # ============================================================================
-# SET DEFAULT CREDENTIALS (No interaction needed)
-# ============================================================================
-echo -e "${CYAN}Using default credentials for quick setup...${NC}"
-echo -e "${YELLOW}Credentials will be saved to: $REPO_ROOT/CREDENTIALS.txt${NC}"
-echo ""
-sleep 1
+# Keep installation secrets across upgrades and outside the checkout.
+SECRET_DIR=/etc/ceph-hub
+SECRET_ENV=$SECRET_DIR/service.env
+install -d -m 0700 "$SECRET_DIR"
+if [[ ! -f "$SECRET_ENV" ]]; then
+    (
+        umask 077
+        for key in DB_PASSWORD ADMIN_PASSWORD JWT_SECRET CACHE_READ_TOKEN PROMETHEUS_DISCOVERY_TOKEN GRAFANA_ADMIN_PASSWORD; do
+            printf '%s=%s\n' "$key" "$(openssl rand -hex 32)"
+        done > "$SECRET_ENV.new"
+        mv "$SECRET_ENV.new" "$SECRET_ENV"
+    )
+fi
+install -d -m 0700 -o "$REAL_USER" /var/lib/ceph-hub/tokens
+source "$SECRET_ENV"
+(umask 077; grep -E '^(DB_PASSWORD|JWT_SECRET|CACHE_READ_TOKEN|PROMETHEUS_DISCOVERY_TOKEN)=' "$SECRET_ENV" > "$SECRET_DIR/backend.env")
+ADMIN_USERNAME=admin
+export DB_USER=ceph_hub_app DB_NAME=ceph_hub DB_HOST=localhost
+printf '%s' "$PROMETHEUS_DISCOVERY_TOKEN" > "$SECRET_DIR/prometheus.token"
+chmod 0444 "$SECRET_DIR/prometheus.token"
 
-# Default credentials
-POSTGRES_PASSWORD="postgres"
-ADMIN_USERNAME="admin"
-ADMIN_PASSWORD="admin123"
-JWT_SECRET=$(openssl rand -hex 32)
-
-# ============================================================================
 # STEP 1: System Dependencies Detection & Installation
 # ============================================================================
 log_step "STEP 1/12: System Dependencies"
@@ -135,8 +142,8 @@ done
 # ============================================================================
 log_step "STEP 2/12: Node.js & npm"
 
-REQUIRED_NODE_MAJOR=20
-REQUIRED_NODE_MINOR=19
+REQUIRED_NODE_MAJOR=24
+REQUIRED_NODE_MINOR=0
 
 if command -v node &> /dev/null; then
     CURRENT_NODE=$(node --version)
@@ -151,7 +158,7 @@ if command -v node &> /dev/null; then
         log_fix "Upgrading Node.js..."
         
         apt-get remove -y nodejs npm > /dev/null 2>&1 || true
-        curl -fsSL https://deb.nodesource.com/setup_20.x | bash - > /dev/null 2>&1
+        curl -fsSL https://deb.nodesource.com/setup_24.x | bash - > /dev/null 2>&1
         apt-get install -y nodejs > /dev/null 2>&1
         
         CURRENT_NODE=$(node --version)
@@ -161,7 +168,7 @@ if command -v node &> /dev/null; then
         log_issue "Node.js $CURRENT_NODE needs minor update (need $REQUIRED_NODE_MINOR+)"
         log_fix "Updating Node.js..."
         
-        curl -fsSL https://deb.nodesource.com/setup_20.x | bash - > /dev/null 2>&1
+        curl -fsSL https://deb.nodesource.com/setup_24.x | bash - > /dev/null 2>&1
         apt-get install -y --only-upgrade nodejs > /dev/null 2>&1
         
         CURRENT_NODE=$(node --version)
@@ -171,9 +178,9 @@ if command -v node &> /dev/null; then
     fi
 else
     log_issue "Node.js not found"
-    log_fix "Installing Node.js 20.x..."
+    log_fix "Installing Node.js 24.x..."
     
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - > /dev/null 2>&1
+    curl -fsSL https://deb.nodesource.com/setup_24.x | bash - > /dev/null 2>&1
     apt-get install -y nodejs > /dev/null 2>&1
     
     CURRENT_NODE=$(node --version)
@@ -240,56 +247,11 @@ fi
 systemctl start postgresql 2>/dev/null || true
 systemctl enable postgresql > /dev/null 2>&1 || true
 
-# IMPORTANT: Set password BEFORE changing auth method
-log_info "Setting PostgreSQL password..."
-# Use peer authentication (default) to set password
-sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD '$POSTGRES_PASSWORD';" > /dev/null 2>&1 || true
-
-# NOW configure password authentication
-log_info "Configuring PostgreSQL authentication..."
-
-# Find pg_hba.conf location
-PG_VERSION=$(ls /etc/postgresql/ 2>/dev/null | head -1)
-if [ -z "$PG_VERSION" ]; then
-    log_warning "Could not detect PostgreSQL version"
-else
-    PG_HBA_CONF="/etc/postgresql/$PG_VERSION/main/pg_hba.conf"
-    
-    if [ -f "$PG_HBA_CONF" ]; then
-        # Backup original
-        cp "$PG_HBA_CONF" "$PG_HBA_CONF.backup.$(date +%s)" 2>/dev/null || true
-        
-        # Check if md5 auth is already configured
-        if ! grep -q "host.*all.*all.*127.0.0.1/32.*md5" "$PG_HBA_CONF"; then
-            log_fix "Enabling password authentication in pg_hba.conf..."
-            
-            # Replace peer with md5 for local connections
-            sed -i 's/^local.*all.*postgres.*peer$/local   all             postgres                                md5/' "$PG_HBA_CONF"
-            sed -i 's/^local.*all.*all.*peer$/local   all             all                                     md5/' "$PG_HBA_CONF"
-            
-            # Add md5 authentication for TCP connections if not present
-            if ! grep -q "host.*all.*all.*127.0.0.1/32" "$PG_HBA_CONF"; then
-                # Find the line with "# IPv4 local connections:" and add after it
-                sed -i '/^# IPv4 local connections:/a host    all             all             127.0.0.1/32            md5' "$PG_HBA_CONF"
-            fi
-            
-            if ! grep -q "host.*all.*all.*::1/128" "$PG_HBA_CONF"; then
-                # Find the line with "# IPv6 local connections:" and add after it
-                sed -i '/^# IPv6 local connections:/a host    all             all             ::1/128                 md5' "$PG_HBA_CONF"
-            fi
-            
-            # Restart PostgreSQL to apply changes
-            systemctl restart postgresql
-            sleep 2
-            
-            log_success "PostgreSQL authentication configured"
-        else
-            log_success "PostgreSQL authentication already configured"
-        fi
-    else
-        log_warning "Could not find pg_hba.conf at $PG_HBA_CONF"
-    fi
-fi
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 <<SQL
+SELECT 'CREATE ROLE ceph_hub_app LOGIN'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ceph_hub_app')\gexec
+ALTER ROLE ceph_hub_app PASSWORD '$DB_PASSWORD';
+SQL
 
 if sudo -u postgres psql -lqt | cut -d \| -f 1 | grep -qw ceph_hub; then
     log_success "Database 'ceph_hub' exists"
@@ -298,39 +260,14 @@ else
     sudo -u postgres createdb ceph_hub
 fi
 
-# Apply schema
-cp "$REPO_ROOT/backend/schema.sql" /tmp/schema.sql
-chmod 644 /tmp/schema.sql
-
-sudo -u postgres psql -d ceph_hub -f /tmp/schema.sql > /dev/null 2>&1
-
-# Create admin user with default credentials
-log_info "Creating default admin user..."
-
-# Hash the admin password with bcrypt
-ADMIN_PASSWORD_HASH=$(node -e "console.log(require('bcryptjs').hashSync('$ADMIN_PASSWORD', 10))")
-
-cat > /tmp/seed-users.sql <<EOF
--- Ensure tenants table has password_hash column
-ALTER TABLE tenants ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255);
-
--- Create admin user with default credentials
-INSERT INTO tenants (id, name, email, role, password_hash)
-VALUES ('$ADMIN_USERNAME', 'Super Admin', 'admin@ceph-hub.local', 'admin', '$ADMIN_PASSWORD_HASH')
-ON CONFLICT (id) DO UPDATE SET
-    password_hash = EXCLUDED.password_hash,
-    role = 'admin';
-EOF
-
-chmod 644 /tmp/seed-users.sql
-sudo -u postgres psql -d ceph_hub -f /tmp/seed-users.sql > /dev/null 2>&1
-rm /tmp/seed-users.sql
-
-log_success "Admin user created"
-
-rm /tmp/schema.sql
-
-log_success "Database configured with default users"
+for migration in "$REPO_ROOT/backend/schema.sql" "$REPO_ROOT"/backend/migrations/*.sql; do
+    sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d ceph_hub < "$migration"
+done
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d ceph_hub <<'SQL'
+GRANT USAGE ON SCHEMA public TO ceph_hub_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ceph_hub_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ceph_hub_app;
+SQL
 
 # ============================================================================
 # STEP 5: Redis (Podman)
@@ -368,13 +305,7 @@ log_step "STEP 6/12: Monitoring Stack (Prometheus & Grafana)"
 
 cd "$REPO_ROOT/monitoring"
 
-if docker ps | grep -q "ceph-hub-prometheus"; then
-    log_success "Prometheus already running"
-else
-    log_info "Starting Prometheus..."
-    docker compose up -d > /dev/null 2>&1
-    sleep 3
-fi
+GRAFANA_ADMIN_PASSWORD="$GRAFANA_ADMIN_PASSWORD" docker compose up -d
 
 if docker ps | grep -q "ceph-hub-prometheus"; then
     log_success "Prometheus running on port 9095"
@@ -389,27 +320,6 @@ else
 fi
 
 cd "$REPO_ROOT"
-
-# ============================================================================
-# STEP 7: Cache Services
-# ============================================================================
-log_step "STEP 7/12: Cache Update Services"
-
-cp "$REPO_ROOT/services/ceph-hub-cache.service" /tmp/ceph-hub-cache.service
-sed -i "s|ExecStart=.*|ExecStart=$REPO_ROOT/scripts/update-ceph-hub-cache.sh|g" /tmp/ceph-hub-cache.service
-
-cp /tmp/ceph-hub-cache.service /etc/systemd/system/
-cp "$REPO_ROOT/services/ceph-hub-cache.timer" /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now ceph-hub-cache.timer > /dev/null 2>&1
-
-rm /tmp/ceph-hub-cache.service
-
-if systemctl is-active --quiet ceph-hub-cache.timer; then
-    log_success "Cache update timer enabled"
-else
-    log_warning "Cache timer may not be running"
-fi
 
 # ============================================================================
 # STEP 8: Configuration Files
@@ -439,21 +349,6 @@ mkdir -p /var/log/ceph-hub
 chmod 755 /var/log/ceph-hub
 log_success "Log directory ready: /var/log/ceph-hub/"
 
-# Backend .env
-ENV_FILE="$REPO_ROOT/backend/.env"
-if [ ! -f "$ENV_FILE" ]; then
-    echo "PORT=4000" > "$ENV_FILE"
-    echo "JWT_SECRET=$JWT_SECRET" >> "$ENV_FILE"
-    echo "DB_HOST=localhost" >> "$ENV_FILE"
-    echo "DB_PORT=5432" >> "$ENV_FILE"
-    echo "DB_NAME=ceph_hub" >> "$ENV_FILE"
-    echo "DB_USER=postgres" >> "$ENV_FILE"
-    echo "DB_PASSWORD=$POSTGRES_PASSWORD" >> "$ENV_FILE"
-    log_success "Created backend .env file"
-else
-    log_success "Backend .env exists"
-fi
-
 # ============================================================================
 # STEP 9: Backend Dependencies with Native Module Fix
 # ============================================================================
@@ -462,7 +357,7 @@ log_step "STEP 9/12: Backend Dependencies"
 cd "$REPO_ROOT/backend"
 
 log_info "Installing backend dependencies..."
-npm install --silent
+npm ci
 
 # Check for node-pty build issues
 if [ -d "node_modules/node-pty" ]; then
@@ -483,6 +378,12 @@ if [ -d "node_modules/node-pty" ]; then
     fi
 fi
 
+ADMIN_PASSWORD_HASH=$(ADMIN_PASSWORD="$ADMIN_PASSWORD" node -e "process.stdout.write(require('bcryptjs').hashSync(process.env.ADMIN_PASSWORD, 12))")
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d ceph_hub <<SQL
+INSERT INTO tenants (id, name, email, role, password_hash)
+VALUES ('admin', 'Administrator', 'admin@ceph-hub.local', 'admin', '$ADMIN_PASSWORD_HASH')
+ON CONFLICT (id) DO NOTHING;
+SQL
 log_success "Backend dependencies ready"
 
 # ============================================================================
@@ -494,7 +395,7 @@ log_step "STEP 10/12: Building Frontend Applications"
 log_info "Building admin frontend..."
 cd "$REPO_ROOT/frontend"
 
-npm install --silent
+npm ci
 npm run build > /dev/null 2>&1
 
 if [ -d "dist" ] && [ -f "dist/index.html" ]; then
@@ -508,7 +409,7 @@ fi
 log_info "Building client frontend..."
 cd "$REPO_ROOT/client-frontend"
 
-npm install --silent
+npm ci
 npm run build > /dev/null 2>&1
 
 if [ -d "dist" ] && [ -f "dist/index.html" ]; then
@@ -516,7 +417,7 @@ if [ -d "dist" ] && [ -f "dist/index.html" ]; then
 else
     log_error "Client frontend build failed"
     exit 1
-}
+fi
 
 cd "$REPO_ROOT"
 
@@ -566,8 +467,10 @@ Wants=postgresql.service
 [Service]
 Type=simple
 User=$REAL_USER
+UMask=0077
 WorkingDirectory=$REPO_ROOT/backend
-Environment="NODE_ENV=production"
+Environment="NODE_ENV=production" "DB_USER=ceph_hub_app" "DB_NAME=ceph_hub" "DB_HOST=localhost"
+EnvironmentFile=/etc/ceph-hub/backend.env
 ExecStart=/usr/bin/node $REPO_ROOT/backend/index.js
 Restart=on-failure
 RestartSec=10
@@ -647,7 +550,7 @@ cat > /etc/logrotate.d/ceph-hub <<EOF
     compress
     delaycompress
     notifempty
-    create 0644 $REAL_USER $REAL_USER
+    create 0640 $REAL_USER $REAL_USER
 }
 EOF
 
@@ -679,41 +582,10 @@ log_step "STEP 12/12: Starting Application"
 
 cd "$REPO_ROOT"
 
-log_info "Stopping any existing backend..."
-pkill -f "node.*index.js" 2>/dev/null || true
-sleep 1
+systemctl restart ceph-hub.service
+curl --fail --silent --show-error --retry 10 --retry-connrefused --max-time 5     http://127.0.0.1:4000/api/v1/health/ready >/dev/null
+log_success "Backend and database are ready"
 
-log_info "Starting Ceph Hub backend..."
-cd "$REPO_ROOT/backend"
-
-if [ "$REAL_USER" != "root" ]; then
-    sudo -u "$REAL_USER" nohup node index.js > /var/log/ceph-hub/backend.log 2>&1 &
-else
-    nohup node index.js > /var/log/ceph-hub/backend.log 2>&1 &
-fi
-
-BACKEND_PID=$!
-echo "$BACKEND_PID" > /tmp/ceph-hub-backend.pid
-
-sleep 3
-
-if kill -0 "$BACKEND_PID" 2>/dev/null; then
-    log_success "Backend started (PID: $BACKEND_PID)"
-    
-    # Check if listening on port
-    sleep 2
-    if ss -tln | grep -q ":4000 "; then
-        log_success "Backend listening on port 4000"
-    else
-        log_warning "Backend may not be listening on port 4000 yet"
-    fi
-else
-    log_error "Backend failed to start"
-    log_info "Check logs: tail -f /var/log/ceph-hub/backend.log"
-    exit 1
-fi
-
-# ============================================================================
 # INSTALLATION SUMMARY
 # ============================================================================
 echo ""
@@ -753,17 +625,14 @@ echo -e "  ${GREEN}→${NC} Client UI: ${BLUE}http://localhost:4000/client${NC}"
 echo ""
 
 echo -e "${CYAN}🔐 Login Credentials:${NC}"
-echo -e "  ${GREEN}→${NC} All credentials saved to: ${YELLOW}$REPO_ROOT/CREDENTIALS.txt${NC}"
-echo -e "  ${GREEN}→${NC} Admin Username: ${YELLOW}$ADMIN_USERNAME${NC}"
-echo -e "  ${GREEN}→${NC} Admin Password: ${YELLOW}$ADMIN_PASSWORD${NC}"
-echo -e "  ${BLUE}ℹ${NC}  View full details: ${YELLOW}cat $REPO_ROOT/CREDENTIALS.txt${NC}"
+echo "  Initial admin credentials are in $SECRET_ENV (root access required)."
 echo ""
 
 echo -e "${CYAN}📁 Important Files:${NC}"
 echo -e "  ${BLUE}•${NC} Inventory:    /root/.ceph-hub-inventory"
 echo -e "  ${BLUE}•${NC} Credentials:  /root/.ceph-hub-credentials"
 echo -e "  ${BLUE}•${NC} Backend logs: /var/log/ceph-hub/backend.log"
-echo -e "  ${BLUE}•${NC} Backend env:  $REPO_ROOT/backend/.env"
+echo -e "  ${BLUE}•${NC} Backend env:  /etc/ceph-hub/backend.env"
 echo ""
 
 echo -e "${CYAN}🔧 Useful Commands:${NC}"

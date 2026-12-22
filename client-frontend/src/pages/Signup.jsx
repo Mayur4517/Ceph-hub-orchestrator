@@ -10,7 +10,6 @@ import {
     CircularProgress,
     InputAdornment,
     IconButton,
-    MenuItem,
     LinearProgress
 } from '@mui/material';
 import {
@@ -27,8 +26,7 @@ const Signup = () => {
         name: '',
         email: '',
         password: '',
-        confirmPassword: '',
-        role: 'client'
+        confirmPassword: ''
     });
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -118,8 +116,7 @@ const Signup = () => {
                     username: formData.username,
                     name: formData.name,
                     email: formData.email,
-                    password: formData.password,
-                    role: formData.role
+                    password: formData.password
                 })
             });
 
@@ -137,7 +134,7 @@ const Signup = () => {
             // Redirect after short delay
             setTimeout(() => {
                 if (data.user && data.user.role === 'admin') {
-                    navigate('/admin');
+                    navigate('/client/admin');
                 } else {
                     navigate('/client');
                 }
@@ -261,20 +258,6 @@ const Signup = () => {
                         required
                     />
 
-                    <TextField
-                        label="Role"
-                        select
-                        fullWidth
-                        value={formData.role}
-                        onChange={handleChange('role')}
-                        disabled={isLoading || success}
-                        sx={textFieldStyle}
-                        margin="normal"
-                        helperText="Select your account type"
-                    >
-                        <MenuItem value="client">Normal User</MenuItem>
-                        <MenuItem value="admin">Super User (Admin)</MenuItem>
-                    </TextField>
 
                     <TextField
                         label="Password"
@@ -393,7 +376,7 @@ const Signup = () => {
                     >
                         Already have an account?{' '}
                         <Link
-                            to="/"
+                            to="/client/login"
                             style={{
                                 color: '#d4af37',
                                 textDecoration: 'none',

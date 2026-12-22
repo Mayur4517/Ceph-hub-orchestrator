@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect } from 'react';
 import {
     Box, Grid, Card, CardContent, Typography, Button, TextField,
@@ -28,8 +29,8 @@ export default function ClientNodesTab() {
 
     const loadNodes = async () => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch('/api/client/nodes', {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            const response = await apiFetch('/api/client/nodes', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             const data = await response.json();
@@ -46,8 +47,8 @@ export default function ClientNodesTab() {
         setError('');
 
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch('/api/client/nodes/register', {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            const response = await apiFetch('/api/client/nodes/register', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -76,8 +77,8 @@ export default function ClientNodesTab() {
         if (!confirm('Are you sure you want to remove this client node?')) return;
 
         try {
-            const token = localStorage.getItem('token');
-            await fetch(`/api/client/nodes/${id}`, {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            await apiFetch(`/api/client/nodes/${id}`, {
                 method: 'DELETE',
                 headers: { 'Authorization': `Bearer ${token}` }
             });

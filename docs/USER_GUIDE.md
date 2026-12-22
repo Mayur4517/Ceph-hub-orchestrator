@@ -97,7 +97,7 @@ Ceph Hub is a centralized management platform for multiple Ceph storage clusters
 ```bash
 # 1. Clone the repository
 cd /root
-git clone https://github.com/Mayur4517/Ceph-hub-Dashboard.git ceph-hub
+git clone https://github.com/Mayur4517/Ceph-hub-orchestrator.git ceph-hub
 cd ceph-hub
 
 # 2. Run setup script
@@ -159,7 +159,7 @@ sudo systemctl enable --now podman
 ```bash
 # Clone repository
 cd /root
-git clone https://github.com/Mayur4517/Ceph-hub-Dashboard.git ceph-hub
+git clone https://github.com/Mayur4517/Ceph-hub-orchestrator.git ceph-hub
 cd ceph-hub
 
 # Install backend dependencies
@@ -1406,7 +1406,6 @@ export SCRIPT_DIR=/custom/path/to/scripts
 
 ### Community
 
-- **GitHub Repository:** https://github.com/Mayur4517/Ceph-hub-Dashboard
 - **Issues:** Report bugs and request features on GitHub
 - **Discussions:** Community Q&A on GitHub Discussions
 

@@ -1,4 +1,6 @@
 #!/bin/bash
+CACHE_READ_TOKEN=$(sed -n 's/^CACHE_READ_TOKEN=//p' /etc/ceph-hub/backend.env) || exit 1
+
 # Simple cache updater that uses the backend API
 
 REDIS_CONTAINER="ceph-hub-redis"
@@ -6,7 +8,7 @@ REDIS_KEY="ceph-hub:cache:all-clusters"
 BACKEND_URL="http://localhost:4000/api/overview-all"
 
 # Fetch data from backend
-DATA=$(curl -s --connect-timeout 10 "$BACKEND_URL" 2>/dev/null)
+DATA=$(curl -fsS -H "Authorization: Bearer $CACHE_READ_TOKEN" --connect-timeout 10 "$BACKEND_URL" 2>/dev/null)
 
 if [ $? -eq 0 ] && [ -n "$DATA" ]; then
     # Write to Redis

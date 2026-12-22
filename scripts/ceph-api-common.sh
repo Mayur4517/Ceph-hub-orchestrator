@@ -4,7 +4,7 @@
 # Common functions for Ceph REST API interaction
 
 # Global variables for token storage
-TOKEN_DIR="/tmp/ceph-hub-tokens"
+TOKEN_DIR="/var/lib/ceph-hub/tokens"
 mkdir -p "$TOKEN_DIR"
 
 # Function to get auth token
@@ -29,7 +29,7 @@ get_auth_token() {
     # Request new token
     local response
     # Using -k to allow self-signed certificates
-    response=$(curl -s -k -X POST "https://${mgr_ip}:8443/api/auth" \
+    response=$(curl -s -X POST "https://${mgr_ip}:8443/api/auth" \
         -H "Content-Type: application/json" \
         -H "Accept: application/vnd.ceph.api.v1.0+json" \
         -d "{\"username\": \"$username\", \"password\": \"$password\"}")
@@ -78,7 +78,7 @@ api_request() {
             ;;
     esac
 
-    curl -s -k -H "Authorization: Bearer $token" \
+    curl -s -H "Authorization: Bearer $token" \
         -H "Accept: application/vnd.ceph.api.${api_version}+json" \
         "https://${mgr_ip}:8443${endpoint}"
 }

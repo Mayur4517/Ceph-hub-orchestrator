@@ -6,15 +6,8 @@
  */
 
 const bcrypt = require('bcryptjs');
-const { Pool } = require('pg');
-
-const pool = new Pool({
-    user: 'postgres',
-    host: 'localhost',
-    database: 'ceph_hub',
-    password: 'postgres',
-    port: 5432,
-});
+require('dotenv').config();
+const pool = require('./database');
 
 async function resetPassword(username, password) {
     if (!username || !password) {
@@ -25,7 +18,6 @@ async function resetPassword(username, password) {
     try {
         // Generate new hash
         const hash = bcrypt.hashSync(password, 10);
-        console.log(`Generated hash for password: ${hash}`);
 
         // Update database
         const result = await pool.query(
@@ -42,7 +34,6 @@ async function resetPassword(username, password) {
         console.log(`\n✅ Password updated successfully!`);
         console.log(`   User: ${user.name} (${user.id})`);
         console.log(`   Role: ${user.role}`);
-        console.log(`   New password: ${password}`);
 
         // Verify the hash works
         const verify = bcrypt.compareSync(password, hash);

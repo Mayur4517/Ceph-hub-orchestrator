@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiFetch.js';
 import React, { useState } from 'react';
 import {
   Box,
@@ -806,7 +807,7 @@ export default function ClustersView() {
           setAuthError(null);
           setAuthSuccess(null);
           try {
-            const response = await fetch('/api/clusters/fix-auth', {
+            const response = await apiFetch('/api/clusters/fix-auth', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ clusterName: selectedCluster, username, password })

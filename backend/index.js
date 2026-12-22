@@ -1,11 +1,11 @@
 require('dotenv').config();
 const express = require('express');
-const cors = require('cors');
+const { timingSafeEqual } = require('crypto');
 const fs = require('fs').promises;
 const fsSync = require('fs');
 const https = require('https');
 const http = require('http');
-const { exec, spawn } = require('child_process');
+const { exec, execFile, spawn } = require('child_process');
 const { Client: SSHClient } = require('ssh2');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const CephClient = require('./ceph-client');
@@ -24,6 +24,11 @@ process.on('unhandledRejection', (reason, p) => {
 });
 
 const app = express();
+// Both paths reach the same handlers during the v1 client migration.
+app.use((req, res, next) => {
+    req.url = req.url.replace(/^\/api\/v1(?=\/|\?|$)/, '/api');
+    next();
+});
 const server = http.createServer(app);
 const io = new Server(server, {
     path: '/terminal/socket.io',
@@ -34,20 +39,23 @@ const io = new Server(server, {
 });
 
 const PORT = process.env.PORT || 4000;
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) {
+    throw new Error('Set JWT_SECRET to a random secret of at least 32 bytes');
+}
 const INVENTORY_FILE = '/root/.ceph-hub-inventory';
-const CREDENTIALS_FILE = '/root/.ceph-hub-credentials';
 const SCRIPT_DIR = path.resolve(__dirname, '../scripts');
 
 // Users storage (file-backed)
 const USERS_DIR = path.resolve(__dirname, 'data');
-const USERS_FILE = path.join(USERS_DIR, 'users.json');
+const USERS_FILE = process.env.LEGACY_USERS_FILE;
 
 async function ensureUsersDir() {
     try { await fs.mkdir(USERS_DIR, { recursive: true }); } catch (e) { }
 }
 
 async function readUsers() {
+    if (!USERS_FILE) return [];
     try {
         await ensureUsersDir();
         const raw = await fs.readFile(USERS_FILE, 'utf8').catch(() => '[]');
@@ -56,6 +64,7 @@ async function readUsers() {
 }
 
 async function writeUsers(users) {
+    if (!USERS_FILE) return;
     try {
         await ensureUsersDir();
         await fs.writeFile(USERS_FILE, JSON.stringify(users, null, 2), 'utf8');
@@ -66,11 +75,11 @@ async function writeUsers(users) {
 
 // Logging middleware
 app.use((req, res, next) => {
-    console.log(`[REQUEST] ${req.method} ${req.url}`);
+    console.log(`[REQUEST] ${req.method} ${req.path}`);
     next();
 });
 
-app.use(cors());
+app.disable('x-powered-by');
 // app.use(express.json()); // Moved below Grafana proxy to avoid body consumption
 
 // CRITICAL: Proxy Grafana requests BEFORE static file serving
@@ -105,80 +114,49 @@ app.use('/grafana', grafanaProxy);
 
 // Use express.json() AFTER proxy, so proxy receives raw stream for /grafana
 app.use(express.json());
-app.use(fileUpload());
+
 
 // Mount client storage routes
 const clientStorageRoutes = require('./routes/client-storage');
-app.use('/api/client', requireAuth, clientStorageRoutes);
+app.use('/api/client', requireAuth, fileUpload({ limits: { fileSize: 64 * 1024 * 1024, files: 1 }, abortOnLimit: true }), clientStorageRoutes);
 
-// Simple token-based auth for dangerous endpoints (development)
-// Set BEARER_TOKEN env var to enable. If not set, endpoints are open (dev convenience).
-const BEARER_TOKEN = process.env.BEARER_TOKEN || null;
-function ensureAuth(req, res, next) {
-    if (!BEARER_TOKEN) return next();
-    const auth = req.get('authorization') || '';
-    if (!auth.startsWith('Bearer ')) return res.status(401).json({ error: 'Missing bearer token' });
-    const token = auth.slice('Bearer '.length).trim();
-    if (token !== BEARER_TOKEN) return res.status(403).json({ error: 'Invalid token' });
-    return next();
+async function authenticate(token) {
+    const { username } = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    const result = await pool.query('SELECT * FROM tenants WHERE id = $1', [username]);
+    if (!result.rows[0]) throw new Error('Unknown user');
+    return result.rows[0];
 }
 
-// JWT Authentication Middleware
+function serviceTokenMatches(req, secret) {
+    if (!secret) return false;
+    const expected = Buffer.from('Bearer ' + secret);
+    const supplied = Buffer.from(req.get('authorization') || '');
+    return supplied.length === expected.length && timingSafeEqual(expected, supplied);
+}
+
+function requireCacheReader(req, res, next) {
+    if (serviceTokenMatches(req, process.env.CACHE_READ_TOKEN)) return next();
+    return requireAdmin(req, res, next);
+}
+
 async function requireAuth(req, res, next) {
-    const auth = req.get('authorization') || '';
-    if (!auth.startsWith('Bearer ')) {
+    try {
+        const header = req.get('authorization') || '';
+        if (!header.startsWith('Bearer ')) throw new Error('Missing token');
+        req.currentUser = await authenticate(header.slice(7));
+    } catch {
         return res.status(401).json({ error: 'Authentication required' });
     }
-
-    const token = auth.slice('Bearer '.length).trim();
-
-    try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-
-        // Load user from database
-        const result = await pool.query('SELECT * FROM tenants WHERE id = $1', [decoded.username]);
-        const user = result.rows[0];
-
-        if (!user) {
-            return res.status(401).json({ error: 'User not found' });
-        }
-
-        req.currentUser = user;
-        next();
-    } catch (err) {
-        return res.status(401).json({ error: 'Invalid or expired token' });
-    }
+    next();
 }
 
-// Admin-only Middleware
-async function requireAdmin(req, res, next) {
-    const auth = req.get('authorization') || '';
-    if (!auth.startsWith('Bearer ')) {
-        return res.status(401).json({ error: 'Authentication required' });
-    }
-
-    const token = auth.slice('Bearer '.length).trim();
-
-    try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-
-        // Load user from database
-        const result = await pool.query('SELECT * FROM tenants WHERE id = $1', [decoded.username]);
-        const user = result.rows[0];
-
-        if (!user) {
-            return res.status(401).json({ error: 'User not found' });
-        }
-
-        if (user.role !== 'admin') {
+function requireAdmin(req, res, next) {
+    requireAuth(req, res, () => {
+        if (req.currentUser.role !== 'admin') {
             return res.status(403).json({ error: 'Admin access required' });
         }
-
-        req.currentUser = user;
         next();
-    } catch (err) {
-        return res.status(401).json({ error: 'Invalid or expired token' });
-    }
+    });
 }
 
 // Serve admin frontend from /frontend/dist
@@ -214,16 +192,7 @@ if (fsSync.existsSync(clientPath)) {
 }
 
 
-const { Pool } = require('pg');
-
-// Database connection
-const pool = new Pool({
-    user: process.env.DB_USER || 'postgres',
-    host: process.env.DB_HOST || 'localhost',
-    database: process.env.DB_NAME || 'ceph_hub',
-    password: process.env.DB_PASSWORD || 'postgres',
-    port: parseInt(process.env.DB_PORT || '5432'),
-});
+const pool = require('./database');
 
 // Helper to sync file-based data to DB (Migration/Sync)
 async function syncDataToDb() {
@@ -268,37 +237,15 @@ async function syncDataToDb() {
 // Run sync on startup
 syncDataToDb();
 
-// Middleware: Resolve Tenant Cluster
-async function resolveTenantCluster(req, res, next) {
-    // Skip for admin, public routes, or Prometheus scraping
-    if (req.path.startsWith('/api/admin') || req.path.startsWith('/api/login') || req.path.startsWith('/api/prometheus')) return next();
-
-    // Mock user for now if not authenticated (should be replaced with real auth)
-    const userId = req.headers['x-user-id'];
-    if (!userId) return next();
-
-    try {
-        const result = await pool.query('SELECT * FROM tenants WHERE id = $1', [userId]);
-        const tenant = result.rows[0];
-
-        if (!tenant) return res.status(401).json({ error: 'User not found' });
-
-        if (tenant.role === 'admin') return next(); // Admins bypass
-
-        if (!tenant.assigned_cluster_id) {
-            return res.status(403).json({ error: 'Account Pending: No cluster assigned.' });
-        }
-
-        req.user = tenant;
-        req.targetCluster = tenant.assigned_cluster_id;
-        next();
-    } catch (err) {
-        console.error('Tenant resolution error:', err);
-        res.status(500).json({ error: 'Internal Server Error' });
+function resolveTenantCluster(req, res, next) {
+    const tenant = req.currentUser;
+    if (!tenant.assigned_cluster_id) {
+        return res.status(403).json({ error: 'No cluster assigned' });
     }
+    req.user = tenant;
+    req.targetCluster = tenant.assigned_cluster_id;
+    next();
 }
-
-app.use(resolveTenantCluster);
 
 // Helper to read inventory (kept for backward compatibility)
 async function getInventory() {
@@ -316,9 +263,21 @@ async function getInventory() {
 
 // Routes
 
+app.get('/api/health/ready', async (req, res) => {
+    try {
+        await pool.query('SELECT 1');
+        res.json({ ready: true, apiVersion: 1 });
+    } catch {
+        res.status(503).json({ ready: false });
+    }
+});
+
 // --- PROMETHEUS DISCOVERY ENDPOINT ---
 app.get('/api/prometheus/targets', async (req, res) => {
     try {
+        if (!serviceTokenMatches(req, process.env.PROMETHEUS_DISCOVERY_TOKEN)) {
+            return res.sendStatus(401);
+        }
         // Read inventory file
         const inventoryData = await fs.readFile(INVENTORY_FILE, 'utf8').catch(() => '');
         const lines = inventoryData.split('\n').filter(line => line.trim() && !line.startsWith('#'));
@@ -339,14 +298,6 @@ app.get('/api/prometheus/targets', async (req, res) => {
             };
         }).filter(Boolean);
 
-        // If no targets found, fallback to localhost for demo/debug
-        if (targets.length === 0) {
-            targets.push({
-                targets: ['host.docker.internal:9283'],
-                labels: { cluster: 'local-demo', env: 'dev' }
-            });
-        }
-
         res.json(targets);
     } catch (err) {
         console.error('Error serving Prometheus targets:', err);
@@ -358,7 +309,7 @@ app.get('/api/prometheus/targets', async (req, res) => {
 app.get('/api/admin/tenants', requireAdmin, async (req, res) => {
     try {
         const result = await pool.query(`
-            SELECT t.*, c.name as cluster_name 
+            SELECT t.id, t.name, t.email, t.role, t.assigned_cluster_id, t.created_at, c.name as cluster_name
             FROM tenants t 
             LEFT JOIN clusters c ON t.assigned_cluster_id = c.id
             ORDER BY t.created_at DESC
@@ -421,7 +372,7 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
 });
 
 // 1. List Clusters
-app.get('/api/clusters', async (req, res) => {
+app.get('/api/clusters', requireAdmin, async (req, res) => {
     const clusters = await getInventory();
     res.json(clusters);
 });
@@ -498,7 +449,7 @@ function formatBytes(bytes, decimals = 2) {
 
 
 // 2. Get Cluster Overview
-app.get('/api/clusters/:name/overview', async (req, res) => {
+app.get('/api/clusters/:name/overview', requireAdmin, async (req, res) => {
     const { name } = req.params;
     try {
         const client = new CephClient(name);
@@ -511,7 +462,7 @@ app.get('/api/clusters/:name/overview', async (req, res) => {
 });
 
 // 2.5 Get All Clusters Overview (Direct - bypasses cache)
-app.get('/api/overview-all', async (req, res) => {
+app.get('/api/overview-all', requireCacheReader, async (req, res) => {
     try {
         const clusters = await getInventory();
         const promises = clusters.map(async (cluster) => {
@@ -532,7 +483,7 @@ app.get('/api/overview-all', async (req, res) => {
 });
 
 // 3. Create Cluster (Wraps script for now, as bootstrapping is complex)
-app.post('/api/clusters', async (req, res) => {
+app.post('/api/clusters', requireAdmin, async (req, res) => {
     const { name, hosts, dashboardUser, dashboardPass, password } = req.body;
 
     if (!name || !hosts || hosts.length === 0) {
@@ -567,7 +518,7 @@ app.post('/api/clusters', async (req, res) => {
 });
 
 // 4. Add Host
-app.post('/api/clusters/:name/hosts', async (req, res) => {
+app.post('/api/clusters/:name/hosts', requireAdmin, async (req, res) => {
     const { name } = req.params;
     const { host, password } = req.body; // IP or hostname and password from UI
 
@@ -597,7 +548,7 @@ app.post('/api/clusters/:name/hosts', async (req, res) => {
 });
 
 // 5. Remove Host
-app.delete('/api/clusters/:name/hosts/:host', async (req, res) => {
+app.delete('/api/clusters/:name/hosts/:host', requireAdmin, async (req, res) => {
     const { name, host } = req.params;
     const { force, offline } = req.query;
 
@@ -612,7 +563,7 @@ app.delete('/api/clusters/:name/hosts/:host', async (req, res) => {
 });
 
 // 6. Fix Cluster Authentication / Change Dashboard Password
-app.post('/api/clusters/fix-auth', async (req, res) => {
+app.post('/api/clusters/fix-auth', requireAdmin, async (req, res) => {
     const { clusterName, username, password } = req.body;
 
     if (!clusterName || !username || !password) {
@@ -654,7 +605,7 @@ app.post('/api/clusters/fix-auth', async (req, res) => {
                 console.log('stdout:', stdout);
 
                 // Delete cached token to force re-authentication with new credentials
-                const tokenPath = path.join('/tmp/ceph-hub-tokens', `${clusterName}.token`);
+                const tokenPath = path.join('/var/lib/ceph-hub/tokens', `${clusterName}.token`);
                 try {
                     await fs.unlink(tokenPath);
                     console.log(`Deleted cached token for ${clusterName}`);
@@ -677,7 +628,7 @@ app.post('/api/clusters/fix-auth', async (req, res) => {
 });
 
 // 7. Delete Cluster
-app.delete('/api/clusters/:name', async (req, res) => {
+app.delete('/api/clusters/:name', requireAdmin, async (req, res) => {
     const { name } = req.params;
     const { cleanDisks } = req.query; // Optional: "true" to wipe OSD disks
 
@@ -730,7 +681,7 @@ app.delete('/api/clusters/:name', async (req, res) => {
                 }
 
                 // Delete cached token
-                const tokenPath = path.join('/tmp/ceph-hub-tokens', `${name}.token`);
+                const tokenPath = path.join('/var/lib/ceph-hub/tokens', `${name}.token`);
                 try {
                     await fs.unlink(tokenPath);
                     console.log(`Deleted cached token for ${name}`);
@@ -755,7 +706,7 @@ app.delete('/api/clusters/:name', async (req, res) => {
 // ---- New: Execute a local command ----
 // POST /api/exec
 // Body: { command: string, args?: string[], env?: object, cwd?: string, timeoutMs?: number }
-app.post('/api/exec', ensureAuth, async (req, res) => {
+app.post('/api/exec', requireAdmin, async (req, res) => {
     const { command, args, env, cwd, timeoutMs } = req.body || {};
     if (!command || typeof command !== 'string') return res.status(400).json({ error: 'Missing command' });
 
@@ -799,7 +750,7 @@ app.post('/api/exec', ensureAuth, async (req, res) => {
 // ---- New: Execute command with streaming output via SSE ----
 // POST /api/exec/stream
 // Body: { command: string, args?: string[], env?: object, cwd?: string, timeoutMs?: number }
-app.post('/api/exec/stream', ensureAuth, async (req, res) => {
+app.post('/api/exec/stream', requireAdmin, async (req, res) => {
     const { command, args, env, cwd, timeoutMs } = req.body || {};
     if (!command || typeof command !== 'string') return res.status(400).json({ error: 'Missing command' });
 
@@ -890,7 +841,7 @@ app.post('/api/exec/stream', ensureAuth, async (req, res) => {
 // ---- New: Execute a remote command over SSH ----
 // POST /api/ssh
 // Body: { host, port?, username, password?, privateKey?, passphrase?, command }
-app.post('/api/ssh', ensureAuth, async (req, res) => {
+app.post('/api/ssh', requireAdmin, async (req, res) => {
     const { host, port = 22, username, password, privateKey, passphrase, command } = req.body || {};
     if (!host || !username || !command) return res.status(400).json({ error: 'Missing host/username/command' });
 
@@ -940,7 +891,7 @@ app.post('/api/ssh', ensureAuth, async (req, res) => {
 // ... (Setup Host remains as script for now) ...
 
 // 10. Apply Services
-app.post('/api/clusters/:name/services', async (req, res) => {
+app.post('/api/clusters/:name/services', requireAdmin, async (req, res) => {
     const { name } = req.params;
     const { host, services } = req.body; // services is array
 
@@ -980,7 +931,7 @@ app.post('/api/clusters/:name/services', async (req, res) => {
 });
 
 // 12. List Cluster Images
-app.get('/api/images', (req, res) => {
+app.get('/api/images', requireAdmin, (req, res) => {
     const cmd = `${SCRIPT_DIR}/list-cluster-images.sh`;
     exec(cmd, (error, stdout, stderr) => {
         if (error) {
@@ -999,7 +950,7 @@ app.get('/api/images', (req, res) => {
 });
 
 // 13. Create Cluster Image
-app.post('/api/images', (req, res) => {
+app.post('/api/images', requireAdmin, (req, res) => {
     const { config, specFile } = req.body; // Expects the full config object and optional specFile
     if (!config) return res.status(400).json({ error: 'Missing config' });
     if (!config.name) return res.status(400).json({ error: 'Missing image name in config' });
@@ -1063,7 +1014,7 @@ app.post('/api/images', (req, res) => {
 });
 
 // 14. Delete Cluster Image
-app.delete('/api/images/:name', (req, res) => {
+app.delete('/api/images/:name', requireAdmin, (req, res) => {
     const { name } = req.params;
     const { force } = req.query;
 
@@ -1082,7 +1033,7 @@ app.delete('/api/images/:name', (req, res) => {
 });
 
 // 15. Deploy from Image
-app.post('/api/images/:name/deploy', (req, res) => {
+app.post('/api/images/:name/deploy', requireAdmin, (req, res) => {
     const { name } = req.params;
     const { clusterName, hosts, dashUser, dashPass, commonPassword } = req.body;
 
@@ -1113,7 +1064,7 @@ app.post('/api/images/:name/deploy', (req, res) => {
 });
 
 // 16. Create from Spec
-app.post('/api/clusters/spec', (req, res) => {
+app.post('/api/clusters/spec', requireAdmin, (req, res) => {
     const { spec, dashUser, dashPass, clusterName, password } = req.body; // spec content string and password from UI
 
     if (!spec) return res.status(400).json({ error: 'Missing spec content' });
@@ -1140,7 +1091,7 @@ app.post('/api/clusters/spec', (req, res) => {
 });
 
 // 17. Generic API Proxy
-app.all('/api/proxy/:clusterName/*', async (req, res) => {
+app.all('/api/proxy/:clusterName/*', requireAdmin, async (req, res) => {
     const { clusterName } = req.params;
     const endpoint = req.params[0]; // Captures the * part
 
@@ -1162,7 +1113,7 @@ app.all('/api/proxy/:clusterName/*', async (req, res) => {
 
 // ---- Return cached overview (reads Redis key via podman redis-cli) ----
 // This is the CACHED version - reads from Redis instead of polling clusters directly
-app.get('/api/cache/overview-all', async (req, res) => {
+app.get('/api/cache/overview-all', requireCacheReader, async (req, res) => {
     const REDIS_KEY = 'ceph-hub:cache:all-clusters';
     const REDIS_CONTAINER = process.env.REDIS_CONTAINER || 'ceph-hub-redis';
 
@@ -1192,84 +1143,6 @@ app.get('/api/cache/overview-all', async (req, res) => {
         });
     } catch (err) {
         console.error('Cache read error:', err.message);
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// Refresh Ceph dashboard tokens for all clusters using cluster-specific credentials from credentials file
-async function refreshClusterTokensForAll() {
-    try {
-        const clusters = await getInventory();
-
-        // Read credentials file to get cluster-specific credentials
-        let credentials = {};
-        try {
-            const credData = await fs.readFile(CREDENTIALS_FILE, 'utf8');
-            const lines = credData.split('\n').filter(line => line.trim());
-            lines.forEach(line => {
-                const parts = line.split(':');
-                if (parts.length >= 3) {
-                    const clusterName = parts[0].trim();
-                    const username = parts[1].trim();
-                    // Password might contain ':', so join remaining parts
-                    const password = parts.slice(2).join(':').trim();
-                    if (clusterName && username && password) {
-                        credentials[clusterName] = { username, password };
-                        console.log(`Loaded credentials for cluster: ${clusterName}`);
-                    }
-                }
-            });
-            console.log(`Total credentials loaded: ${Object.keys(credentials).length}`);
-        } catch (err) {
-            console.warn('Could not read credentials file:', err.message);
-        }
-
-        const promises = clusters.map(cluster => new Promise((resolve) => {
-            const mgrIp = cluster.ips[0];
-            const creds = credentials[cluster.name];
-
-            if (!creds) {
-                console.warn(`No credentials found for cluster ${cluster.name}, skipping token refresh`);
-                return resolve({ cluster: cluster.name, success: false, error: 'No credentials configured' });
-            }
-
-            const cmd = `${SCRIPT_DIR}/get-ceph-token.sh ${cluster.name} ${mgrIp} ${creds.username} ${creds.password}`;
-            exec(cmd, { timeout: 20000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-                if (err) {
-                    console.error(`Token refresh failed for ${cluster.name} (${mgrIp}):`, stderr || err.message);
-                    return resolve({ cluster: cluster.name, success: false, error: stderr || err.message });
-                }
-                const token = stdout && stdout.trim();
-                console.log(`Token refreshed for ${cluster.name}: ${token ? 'OK' : 'EMPTY'}`);
-                resolve({ cluster: cluster.name, success: !!token });
-            });
-        }));
-
-        const results = await Promise.all(promises);
-        return results;
-    } catch (e) {
-        console.error('refreshClusterTokensForAll error:', e.message);
-        return [];
-    }
-}
-
-// Auth: Register (simple file-backed)
-app.post('/api/auth/register', async (req, res) => {
-    try {
-        const { username, password } = req.body || {};
-        if (!username || !password) return res.status(400).json({ error: 'username and password required' });
-
-        const users = await readUsers();
-        if (users.find(u => u.username === username)) {
-            return res.status(409).json({ error: 'User already exists' });
-        }
-
-        const hash = bcrypt.hashSync(password, 10);
-        users.push({ username, passwordHash: hash });
-        await writeUsers(users);
-        res.json({ ok: true });
-    } catch (err) {
-        console.error('Register error:', err.message);
         res.status(500).json({ error: err.message });
     }
 });
@@ -1314,7 +1187,7 @@ app.get('/api/auth/verify', requireAuth, async (req, res) => {
     }
 });
 
-// Auth: Login - returns JWT and triggers cluster token refresh using supplied credentials
+// Auth: Login
 app.post('/api/auth/login', async (req, res) => {
     try {
         const { username, password } = req.body || {};
@@ -1357,11 +1230,7 @@ app.post('/api/auth/login', async (req, res) => {
 
         const token = jwt.sign({ username }, JWT_SECRET, { expiresIn: '8h' });
 
-        // Trigger token refresh for all clusters using cluster-specific credentials from credentials file
-        // Run in background but wait for results before returning so user knows status
-        const refreshResults = await refreshClusterTokensForAll();
-
-        res.json({ token, refresh: refreshResults, user: { username, role: user.role || 'client' } });
+        res.json({ token, user: { username, role: user.role || 'client' } });
     } catch (err) {
         console.error('Login error:', err.message);
         res.status(500).json({ error: err.message });
@@ -1371,23 +1240,14 @@ app.post('/api/auth/login', async (req, res) => {
 // Auth: Register new user
 app.post('/api/auth/register', async (req, res) => {
     try {
-        const { username, email, password, name, role } = req.body || {};
-
-        console.log('=== REGISTRATION DEBUG ===');
-        console.log('Full request body:', JSON.stringify(req.body, null, 2));
-        console.log('Received role field:', role);
-        console.log('Role type:', typeof role);
+        const { username, email, password, name } = req.body || {};
 
         // Validation
         if (!username || !email || !password || !name) {
             return res.status(400).json({ error: 'All fields are required' });
         }
 
-        // Validate role
-        const userRole = role === 'admin' ? 'admin' : 'client';
-        console.log('role === "admin"?', role === 'admin');
-        console.log('Final userRole:', userRole);
-        console.log('========================');
+        const userRole = 'client';
 
         // Password strength validation
         if (password.length < 8) {
@@ -1464,28 +1324,19 @@ app.post('/api/auth/change-password', async (req, res) => {
             return res.status(403).json({ error: 'Username mismatch' });
         }
 
-        const users = await readUsers();
-        const user = users.find(u => u.username === username);
-        if (!user) {
-            return res.status(404).json({ error: 'User not found' });
+        if (typeof newPassword !== 'string' || newPassword.length < 12 || Buffer.byteLength(newPassword) > 72) {
+            return res.status(400).json({ error: 'Use at least 12 characters and at most 72 bytes' });
         }
-
-        // Verify current password
-        const passwordOk = bcrypt.compareSync(currentPassword, user.passwordHash);
-        if (!passwordOk) {
+        const result = await pool.query('SELECT password_hash FROM tenants WHERE id = $1', [username]);
+        const stored = result.rows[0]?.password_hash;
+        const users = stored ? [] : await readUsers();
+        const previous = stored || users.find(user => user.username === username)?.passwordHash;
+        if (!previous || !await bcrypt.compare(currentPassword, previous)) {
             return res.status(401).json({ error: 'Current password is incorrect' });
         }
-
-        // Validate new password
-        if (newPassword.length < 6) {
-            return res.status(400).json({ error: 'New password must be at least 6 characters' });
-        }
-
-        // Update password
-        const newHash = bcrypt.hashSync(newPassword, 10);
-        user.passwordHash = newHash;
-        await writeUsers(users);
-
+        const hash = await bcrypt.hash(newPassword, 12);
+        const update = await pool.query('UPDATE tenants SET password_hash=$1 WHERE id=$2 AND password_hash IS NOT DISTINCT FROM $3', [hash, username, stored || null]);
+        if (!update.rowCount) return res.status(409).json({ error: 'Account changed, sign in again' });
         res.json({ ok: true, message: 'Password changed successfully' });
     } catch (err) {
         console.error('Change password error:', err.message);
@@ -1493,60 +1344,16 @@ app.post('/api/auth/change-password', async (req, res) => {
     }
 });
 
-// Catch-all for SPA
-app.get('*', (req, res) => {
-    // If path looks like an API route, return 404 JSON for clarity
-    if (req.path.startsWith('/api/')) {
-        return res.status(404).json({ error: 'API endpoint not found' });
-    }
-
-    if (!frontendPath) {
-        return res.status(404).send('Not found');
-    }
-
-    res.sendFile(path.join(frontendPath, 'index.html'));
-});
-
-// --- Dev convenience: allow quick GET testing of a few harmless commands ---
-// NOTE: This is intentionally limited to a small allowlist and should only be used
-// for debugging in development. In production rely on POST /api/exec and a strict
-// server-side allowlist and BEARER_TOKEN authentication.
-app.get('/api/exec', ensureAuth, async (req, res) => {
-    const { command } = req.query || {};
-    let args = [];
-    if (!command) return res.status(400).json({ error: 'Missing command query param' });
-
-    if (req.query.args) {
-        if (Array.isArray(req.query.args)) args = req.query.args;
-        else args = String(req.query.args).split(',').filter(Boolean);
-    }
-
-    // Small allowlist for safe debugging via GET
-    const allowlist = new Set(['echo', 'uname', 'ls', 'cat']);
-    const cmdBase = path.basename(String(command).trim()).split(' ')[0];
-    if (!allowlist.has(cmdBase)) return res.status(403).json({ error: 'Command not allowed via GET' });
-
-    try {
-        const proc = spawn(command, args, { shell: false });
-        let stdout = '';
-        let stderr = '';
-
-        if (proc.stdout) proc.stdout.on('data', d => stdout += d.toString());
-        if (proc.stderr) proc.stderr.on('data', d => stderr += d.toString());
-
-        proc.on('close', (code, signal) => {
-            res.json({ command, args, code, signal, stdout, stderr });
-        });
-
-        proc.on('error', (err) => {
-            res.status(500).json({ error: err.message, stdout, stderr });
-        });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
 // ---- Socket.IO Terminal Handler ----
+io.use(async (socket, next) => {
+    try {
+        const user = await authenticate(socket.handshake.auth?.token);
+        if (user.role === 'admin') return next();
+    } catch {
+        // Socket.IO returns the same error for every denied connection.
+    }
+    next(new Error('Administrator authentication required'));
+});
 io.on('connection', (socket) => {
     console.log('Terminal client connected:', socket.id);
 
@@ -1589,7 +1396,7 @@ io.on('connection', (socket) => {
 // --- Volume Management APIs ---
 
 // 17. List Volumes for Tenant
-app.get('/api/volumes', resolveTenantCluster, async (req, res) => {
+app.get('/api/volumes', requireAuth, resolveTenantCluster, async (req, res) => {
     try {
         const tenantId = req.user.id;
         const result = await pool.query(
@@ -1604,7 +1411,7 @@ app.get('/api/volumes', resolveTenantCluster, async (req, res) => {
 });
 
 // 18. Create Volume
-app.post('/api/volumes', resolveTenantCluster, async (req, res) => {
+app.post('/api/volumes', requireAuth, resolveTenantCluster, async (req, res) => {
     const { name, size } = req.body;
     const tenant = req.user;
     const clusterName = tenant.assigned_cluster_id; // Assuming this is the cluster name for now
@@ -1619,11 +1426,12 @@ app.post('/api/volumes', resolveTenantCluster, async (req, res) => {
         const poolName = 'vm-images';
         const imageName = `${tenant.name}-${name}`; // Namespace by tenant name to avoid collisions
 
-        const cmd = `ceph-hub ${clusterName} rbd create ${poolName}/${imageName} --size ${size}`;
-        console.log(`Executing: ${cmd}`);
+        if (!/^[a-zA-Z0-9_-]+$/.test(name) || !/^[1-9][0-9]*$/.test(String(size))) {
+            return res.status(400).json({ error: 'Invalid volume name or size' });
+        }
 
         await new Promise((resolve, reject) => {
-            exec(cmd, (error, stdout, stderr) => {
+            execFile('ceph-hub', [clusterName, 'rbd', 'create', poolName + '/' + imageName, '--size', String(size)], (error, stdout, stderr) => {
                 if (error) {
                     console.error(`RBD Create Error: ${stderr}`);
                     reject(new Error(stderr || 'Failed to create volume on Ceph'));
@@ -1648,8 +1456,33 @@ app.post('/api/volumes', resolveTenantCluster, async (req, res) => {
     }
 });
 
+// Tenant summaries use fixed queries scoped to the authenticated assignment.
+app.get('/api/users/me/metrics', requireAuth, resolveTenantCluster, async (req, res) => {
+    const selector = '{cluster=' + JSON.stringify(req.targetCluster) + '}';
+    const reads = 'rate(ceph_pool_rd' + selector + '[5m])';
+    const writes = 'rate(ceph_pool_wr' + selector + '[5m])';
+    const queries = {
+        iops: 'sum(' + reads + ') + sum(' + writes + ')',
+        throughput: 'sum(rate(ceph_pool_rd_bytes' + selector + '[5m])) + sum(rate(ceph_pool_wr_bytes' + selector + '[5m]))',
+        latency: '1000 * sum(rate(ceph_osd_op_latency_sum' + selector + '[5m])) / sum(rate(ceph_osd_op_latency_count' + selector + '[5m]))'
+    };
+    try {
+        const values = await Promise.all(Object.entries(queries).map(async ([name, query]) => {
+            const url = new URL('/api/v1/query', process.env.PROMETHEUS_URL || 'http://127.0.0.1:9095');
+            url.searchParams.set('query', query);
+            const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+            if (!response.ok) throw new Error('Prometheus unavailable');
+            const data = await response.json();
+            return [name, data.data.result];
+        }));
+        res.json(Object.fromEntries(values));
+    } catch {
+        res.status(503).json({ error: 'Metrics unavailable' });
+    }
+});
+
 // 17. Get Prometheus Metrics from a Cluster
-app.get('/api/metrics/prometheus/:cluster', async (req, res) => {
+app.get('/api/metrics/prometheus/:cluster', requireAdmin, async (req, res) => {
     const { cluster } = req.params;
     const { query, start, end, step } = req.query;
 
@@ -1689,9 +1522,9 @@ app.get('/api/metrics/prometheus/:cluster', async (req, res) => {
 
 // 18. Multi-Cluster Metrics Proxy
 // Frontend calls this to get time-series data for all clusters
-app.post('/api/metrics/multi-cluster', async (req, res) => {
+app.post('/api/metrics/multi-cluster', requireAdmin, async (req, res) => {
     const { clusters, metrics, start, end, step } = req.body;
-    const PROMETHEUS_URL = 'http://localhost:9091';
+    const PROMETHEUS_URL = process.env.PROMETHEUS_URL || 'http://127.0.0.1:9095';
 
     try {
         const now = Math.floor(Date.now() / 1000);
@@ -1735,6 +1568,20 @@ app.post('/api/metrics/multi-cluster', async (req, res) => {
 });
 
 
+
+// Catch-all for SPA
+app.get('*', (req, res) => {
+    // If path looks like an API route, return 404 JSON for clarity
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+        return res.status(404).json({ error: 'API endpoint not found' });
+    }
+
+    if (!fsSync.existsSync(frontendPath)) {
+        return res.status(404).send('Not found');
+    }
+
+    res.sendFile(path.join(frontendPath, 'index.html'));
+});
 
 server.listen(PORT, () => {
     console.log(`Ceph Hub Backend running on port ${PORT}`);

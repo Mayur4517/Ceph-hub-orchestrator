@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect } from 'react';
 import { 
   Card, 
@@ -62,7 +63,7 @@ const ClusterMetricsCard = React.memo(({ clusterName }) => {
   useEffect(() => {
     const fetchMetrics = async () => {
       try {
-        const response = await fetch('/api/metrics/realtime');
+        const response = await apiFetch('/api/metrics/realtime');
         const data = await response.json();
         const clusterMetrics = data.find(m => m.cluster === clusterName);
         setMetrics(clusterMetrics);

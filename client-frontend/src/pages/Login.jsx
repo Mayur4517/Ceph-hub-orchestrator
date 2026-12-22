@@ -48,7 +48,7 @@ const Login = () => {
             // Redirect based on role
             if (data.user && data.user.role === 'admin') {
                 console.log('Admin login, redirecting to /admin');
-                navigate('/admin');
+                navigate('/client/admin');
             } else {
                 console.log('Client login, redirecting to /client');
                 navigate('/client');
@@ -263,7 +263,7 @@ const Login = () => {
                     >
                         Don't have an account?{' '}
                         <Link
-                            to="/signup"
+                            to="/client/signup"
                             style={{
                                 color: '#d4af37',
                                 textDecoration: 'none',

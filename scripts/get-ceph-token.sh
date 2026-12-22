@@ -8,7 +8,7 @@ MGR_IP=$2
 USERNAME=${3:-admin}
 PASSWORD=${4:-admin}
 
-TOKEN_DIR="/tmp/ceph-hub-tokens"
+TOKEN_DIR="/var/lib/ceph-hub/tokens"
 mkdir -p "$TOKEN_DIR"
 TOKEN_FILE="${TOKEN_DIR}/${CLUSTER_NAME}.token"
 
@@ -22,7 +22,7 @@ if [ -f "$TOKEN_FILE" ]; then
 fi
 
 # Request new token
-RESPONSE=$(curl -s -k -X POST "https://${MGR_IP}:8443/api/auth" \
+RESPONSE=$(curl -s -X POST "https://${MGR_IP}:8443/api/auth" \
     -H "Content-Type: application/json" \
     -H "Accept: application/vnd.ceph.api.v1.0+json" \
     -d "{\"username\": \"$USERNAME\", \"password\": \"$PASSWORD\"}" 2>&1)

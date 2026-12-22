@@ -71,6 +71,7 @@ const MultiTabTerminal = ({ visible, onClose }) => {
     // Connect to backend socket.io
     const socket = io({
       path: '/terminal/socket.io',
+      auth: { token: localStorage.getItem('ceph_hub_jwt') },
       transports: ['websocket', 'polling'],
     });
 
@@ -290,6 +291,7 @@ const MultiTabTerminal = ({ visible, onClose }) => {
     // Connect to backend socket.io (same as regular terminal)
     const socket = io({
       path: '/terminal/socket.io',
+      auth: { token: localStorage.getItem('ceph_hub_jwt') },
       transports: ['websocket', 'polling'],
     });
 

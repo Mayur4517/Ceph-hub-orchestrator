@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect } from 'react';
 import {
     Box, Grid, Card, CardContent, Typography, Button, TextField,
@@ -34,22 +35,22 @@ export default function BlockStorageTab() {
 
     const loadData = async () => {
         try {
-            const token = localStorage.getItem('token');
+            const token = localStorage.getItem('ceph_hub_jwt');
 
             // Load images
-            const imagesRes = await fetch('/api/client/rbd/images', {
+            const imagesRes = await apiFetch('/api/client/rbd/images', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             setImages(await imagesRes.json());
 
             // Load client nodes
-            const nodesRes = await fetch('/api/client/nodes', {
+            const nodesRes = await apiFetch('/api/client/nodes', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             setNodes(await nodesRes.json());
 
             // Load pools
-            const poolsRes = await fetch('/api/client/rbd/pools', {
+            const poolsRes = await apiFetch('/api/client/rbd/pools', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             setPools(await poolsRes.json());
@@ -65,8 +66,8 @@ export default function BlockStorageTab() {
         setError('');
 
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch('/api/client/rbd/images', {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            const response = await apiFetch('/api/client/rbd/images', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -93,8 +94,8 @@ export default function BlockStorageTab() {
 
     const handleConnect = async (imageId) => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`/api/client/rbd/images/${imageId}/connect`, {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            const response = await apiFetch(`/api/client/rbd/images/${imageId}/connect`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

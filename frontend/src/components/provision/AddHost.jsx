@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect } from 'react';
 import { Box, TextField, Button, Typography, Chip, MenuItem, IconButton, Grid, FormControlLabel, Checkbox } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -16,7 +17,7 @@ const AddHost = ({ onRun, isTaskRunning }) => {
     useEffect(() => {
         const fetchClusters = async () => {
             try {
-                const response = await fetch('/api/clusters');
+                const response = await apiFetch('/api/clusters');
                 if (response.ok) {
                     const data = await response.json();
                     setClusterOptions(data.map(c => c.name));

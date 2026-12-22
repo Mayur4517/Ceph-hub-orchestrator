@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect } from 'react';
 import {
     Box, Grid, Card, CardContent, Typography, Button, TextField,
@@ -29,14 +30,14 @@ export default function ObjectStorageTab() {
 
     const loadData = async () => {
         try {
-            const token = localStorage.getItem('token');
+            const token = localStorage.getItem('ceph_hub_jwt');
 
-            const usersRes = await fetch('/api/client/rgw/users', {
+            const usersRes = await apiFetch('/api/client/rgw/users', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             setUsers(await usersRes.json());
 
-            const bucketsRes = await fetch('/api/client/rgw/buckets', {
+            const bucketsRes = await apiFetch('/api/client/rgw/buckets', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             setBuckets(await bucketsRes.json());
@@ -52,8 +53,8 @@ export default function ObjectStorageTab() {
         setError('');
 
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch('/api/client/rgw/users', {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            const response = await apiFetch('/api/client/rgw/users', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -84,8 +85,8 @@ export default function ObjectStorageTab() {
         setError('');
 
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch('/api/client/rgw/buckets', {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            const response = await apiFetch('/api/client/rgw/buckets', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -115,8 +116,8 @@ export default function ObjectStorageTab() {
 
     const handleViewCredentials = async (userId) => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`/api/client/rgw/users/${userId}/credentials`, {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            const response = await apiFetch(`/api/client/rgw/users/${userId}/credentials`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             const data = await response.json();

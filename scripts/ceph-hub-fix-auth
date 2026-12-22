@@ -1,4 +1,6 @@
 #!/bin/bash
+CACHE_READ_TOKEN=$(sed -n 's/^CACHE_READ_TOKEN=//p' /etc/ceph-hub/backend.env) || exit 1
+
 # Quick Fix Command for Authentication Errors
 # Run this if you encounter authentication issues with any cluster
 
@@ -35,7 +37,7 @@ fi
 # Step 2: Clear cache
 echo ""
 echo "2️⃣  Clearing token cache..."
-rm -f "/tmp/ceph-hub-tokens/${CLUSTER_NAME}.token"
+rm -f "/var/lib/ceph-hub/tokens/${CLUSTER_NAME}.token"
 echo "   ✅ Token cleared"
 
 # Step 3: Refresh data
@@ -51,7 +53,7 @@ fi
 # Step 4: Verify
 echo ""
 echo "4️⃣  Verifying fix..."
-POOL_TYPE=$(curl -s http://localhost:4000/api/cache/overview-all | jq -r ".[] | select(.cluster_name == \"$CLUSTER_NAME\") | .pools | type" 2>/dev/null)
+POOL_TYPE=$(curl -fsS -H "Authorization: Bearer $CACHE_READ_TOKEN" http://localhost:4000/api/cache/overview-all | jq -r ".[] | select(.cluster_name == \"$CLUSTER_NAME\") | .pools | type" 2>/dev/null)
 
 if [ "$POOL_TYPE" = "array" ]; then
     echo "   ✅ Data structure is valid"
@@ -62,7 +64,7 @@ else
     echo ""
     echo "Manual troubleshooting needed. Check:"
     echo "  - Cluster is reachable: ssh root@$CLUSTER_IP"
-    echo "  - Dashboard is running: curl -k https://$CLUSTER_IP:8443/api/health"
+    echo "  - Dashboard is running: curl https://$CLUSTER_IP:8443/api/health"
     echo "  - Credentials are correct: cat /root/.ceph-hub-credentials | grep $CLUSTER_NAME"
     exit 1
 fi

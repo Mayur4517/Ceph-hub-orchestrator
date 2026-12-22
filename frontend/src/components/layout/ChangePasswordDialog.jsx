@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState } from 'react';
 import {
   Dialog,
@@ -57,7 +58,7 @@ export default function ChangePasswordDialog({ open, onClose, username }) {
     setLoading(true);
 
     try {
-      const response = await fetch('/api/auth/change-password', {
+      const response = await apiFetch('/api/auth/change-password', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

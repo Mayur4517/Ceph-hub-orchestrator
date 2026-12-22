@@ -158,7 +158,7 @@ else
 fi
 
 # Remove cached token if exists
-TOKEN_FILE="/tmp/ceph-hub-tokens/${CLUSTER_NAME}.token"
+TOKEN_FILE="/var/lib/ceph-hub/tokens/${CLUSTER_NAME}.token"
 if [ -f "$TOKEN_FILE" ]; then
     rm -f "$TOKEN_FILE"
     echo "Removed cached token: $TOKEN_FILE"

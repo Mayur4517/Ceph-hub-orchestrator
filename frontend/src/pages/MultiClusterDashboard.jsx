@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiFetch.js';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Box,
@@ -204,7 +205,7 @@ export default function MultiClusterDashboard() {
 
   const fetchClusters = async () => {
     try {
-      const response = await fetch('/api/overview-all');
+      const response = await apiFetch('/api/overview-all');
       if (!response.ok) throw new Error('Failed to fetch clusters');
       const data = await response.json();
       const sanitized = Array.isArray(data) ? data.map(validateClusterData) : [];
@@ -241,7 +242,7 @@ export default function MultiClusterDashboard() {
     if (clusters.length === 0) return;
 
     try {
-      const response = await fetch('/api/metrics/multi-cluster', {
+      const response = await apiFetch('/api/metrics/multi-cluster', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

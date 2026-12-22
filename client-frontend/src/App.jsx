@@ -79,12 +79,12 @@ function ProtectedRoute({ children, allowedRoles }) {
   }
 
   if (!user) {
-    return <Navigate to="/" state={{ from: location }} replace />;
+    return <Navigate to="/client/login" state={{ from: location }} replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     console.log('[ProtectedRoute] Unauthorized role:', user.role, 'Allowed:', allowedRoles);
-    const redirectTo = user.role === 'admin' ? '/admin' : '/client';
+    const redirectTo = user.role === 'admin' ? '/client/admin' : '/client';
     return <Navigate to={redirectTo} replace />;
   }
 
@@ -196,12 +196,12 @@ function App() {
       <BrowserRouter>
         <Routes>
           {/* Public Routes */}
-          <Route path="/" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
+          <Route path="/client/login" element={<Login />} />
+          <Route path="/client/signup" element={<Signup />} />
 
           {/* Protected Admin Route */}
           <Route
-            path="/admin"
+            path="/client/admin"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <AdminDashboard
@@ -273,7 +273,7 @@ function App() {
           />
 
           {/* Catch all - redirect to login */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/client/login" replace />} />
         </Routes>
       </BrowserRouter>
     </ThemeProvider>

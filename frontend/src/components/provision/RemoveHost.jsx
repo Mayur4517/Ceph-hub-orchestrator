@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect } from 'react';
 import { Box, TextField, Button, Typography, MenuItem, FormControlLabel, Checkbox } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -12,7 +13,7 @@ const RemoveHost = ({ onRun, isTaskRunning }) => {
     useEffect(() => {
         const fetchClusters = async () => {
             try {
-                const response = await fetch('/api/clusters');
+                const response = await apiFetch('/api/clusters');
                 if (response.ok) {
                     const data = await response.json();
                     setClusterOptions(data.map(c => c.name));

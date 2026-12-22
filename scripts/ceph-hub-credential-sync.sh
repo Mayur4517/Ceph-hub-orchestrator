@@ -11,7 +11,7 @@ set -euo pipefail
 #   verify <cluster>          Verify auth for cluster using metadata/api_endpoint
 
 CREDS_FILE="/root/.ceph-hub-credentials"
-TOKEN_DIR="/tmp/ceph-hub-tokens"
+TOKEN_DIR="/var/lib/ceph-hub/tokens"
 METADATA_PREFIX="/root/.ceph-hub-"
 METADATA_SUFFIX='-metadata.json'
 
@@ -107,7 +107,7 @@ verify_auth() {
   fi
   info "Verifying auth to $host for cluster $cluster as $user"
   local resp
-  resp=$(curl -k -s -S -X POST "https://${host}:8443/api/auth" -H 'Content-Type: application/json' -d "{\"username\":\"${user}\",\"password\":\"${pass}\"}") || true
+  resp=$(curl -s -S -X POST "https://${host}:8443/api/auth" -H 'Content-Type: application/json' -d "{\"username\":\"${user}\",\"password\":\"${pass}\"}") || true
   # Try a few token keys
   local token
   token=$(echo "$resp" | jq -r '.token // .access_token // .token.value // empty' 2>/dev/null || true)

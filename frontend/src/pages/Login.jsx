@@ -57,15 +57,14 @@ export default function Login({ onLoginSuccess }) {
 
       if (tab === 0 && data.token) {
         // Login success
-        setSuccess('Login successful! Refreshing cluster tokens...');
+        if (data.user?.role !== 'admin') {
+          localStorage.setItem('ceph_hub_token', data.token);
+          window.location.assign('/client/');
+          return;
+        }
+        setSuccess('Signed in');
         localStorage.setItem('ceph_hub_jwt', data.token);
         localStorage.setItem('ceph_hub_user', username);
-        
-        // Show refresh results
-        if (data.refresh && data.refresh.length > 0) {
-          const successCount = data.refresh.filter(r => r.success).length;
-          console.log(`✅ Refreshed tokens for ${successCount}/${data.refresh.length} clusters`);
-        }
         
         setTimeout(() => {
           if (onLoginSuccess) onLoginSuccess();
@@ -212,6 +211,7 @@ export default function Login({ onLoginSuccess }) {
               <Tabs
                 value={tab}
                 onChange={(e, v) => {
+                  if (v === 1) { window.location.assign('/client/signup'); return; }
                   setTab(v);
                   setError('');
                   setSuccess('');
@@ -335,7 +335,7 @@ export default function Login({ onLoginSuccess }) {
                 <CloudIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
                 <Typography variant="caption" color="text.secondary">
                   {tab === 0
-                    ? 'Signing in will refresh all cluster dashboard tokens automatically'
+                    ? 'Sign in to manage your clusters'
                     : 'Use the same credentials as your Ceph dashboard accounts'}
                 </Typography>
               </Stack>
