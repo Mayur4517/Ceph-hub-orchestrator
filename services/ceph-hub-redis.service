@@ -7,7 +7,7 @@ Restart=always
 ExecStartPre=-/usr/bin/podman stop ceph-hub-redis
 ExecStartPre=-/usr/bin/podman rm ceph-hub-redis
 ExecStartPre=/usr/bin/podman pull docker.io/library/redis:alpine
-ExecStart=/usr/bin/podman run --name ceph-hub-redis --rm -p 6379:6379 docker.io/library/redis:alpine
+ExecStart=/usr/bin/podman run --name ceph-hub-redis --rm -p 127.0.0.1:6379:6379 docker.io/library/redis:alpine
 ExecStop=/usr/bin/podman stop ceph-hub-redis
 
 [Install]

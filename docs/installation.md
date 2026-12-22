@@ -9,7 +9,7 @@ Before starting, ensure you have a dedicated management node (the "Hub" node) th
 ### Hardware Requirements
 
 | Component | Minimum | Recommended |
-|or|---|---|
+|---|---|---|
 | **CPU** | 2 Cores | 4 Cores |
 | **RAM** | 4 GB | 8 GB+ |
 | **Storage** | 20 GB | 50 GB|
@@ -23,7 +23,7 @@ Before starting, ensure you have a dedicated management node (the "Hub" node) th
 The Hub node requires:
 *   **SSH access** (port 22) to all target Ceph nodes.
 *   **Internet access** to download dependencies (npm, pip, etc.).
-*   **Port 4000** open for the web interface.
+*   An HTTPS reverse proxy for browser access. Restrict backend port 4000 to the proxy and the monitoring network.
 
 ---
 
@@ -35,7 +35,7 @@ The easiest way to install Ceph Hub is using the provided setup script.
 
 ```bash
 cd /root
-git clone https://github.com/Mayur4517/Ceph-hub-Dashboard.git ceph-hub
+git clone https://github.com/Mayur4517/Ceph-hub-orchestrator.git ceph-hub
 cd ceph-hub
 ```
 
@@ -49,7 +49,7 @@ chmod +x setup.sh
 ```
 
 !!! success "What the script does"
-    *   Installs Node.js (v18+), Python 3, and system tools.
+    *   Installs Node.js (v24+), Python 3, and system tools.
     *   Generates SSH keys for cluster management.
     *   Installs backend and frontend NPM packages.
     *   Builds the React frontend for production.
@@ -64,33 +64,26 @@ After installation, verify the configuration files.
 
 ### Backend Environment
 
-The backend configuration is located at `/root/ceph-hub/backend/.env`.
+Setup writes service credentials under `/etc/ceph-hub` with root-only access.
+The backend loads `backend.env` through systemd. The generated initial administrator password is in `service.env`. Existing database accounts retain their passwords on upgrades.
+Use `NODE_EXTRA_CA_CERTS` in the backend service environment for a private cluster CA.
 
-```bash
-cat /root/ceph-hub/backend/.env
-```
+The admin sign-in page is at `/`. The client console, login and signup pages are at
+`/client/`, `/client/login` and `/client/signup`. Both applications use API v1.
+The backend serves `/api/v1` and the existing `/api` routes. Check database
+readiness at `/api/v1/health/ready`. Prometheus and Grafana publish host ports
+9095 and 3000 on loopback.
 
-**Key Variables:**
-*   `PORT`: The port the server listens on (default: 4000).
-*   `JWT_SECRET`: Secret key for session tokens. **Change this for production!**
-*   `INVENTORY_FILE`: Path to the cluster inventory (`/root/.ceph-hub-inventory`).
+Client provisioning requires the site's Ceph helper scripts in
+`/root/ceph_configuration_scripts` on the management host (override with `CEPH_SCRIPTS_DIR`). Verify that the
+service account can access those scripts and the cluster inventory before enabling provisioning.
 
-### Firewall Setup
-
-Ensure the firewall allows traffic to the dashboard.
-
-```bash
-firewall-cmd --permanent --add-port=4000/tcp
-firewall-cmd --reload
-```
-
-s
 ## Troubleshooting
 
 ### "Backend not starting"
 Check the logs for errors:
 ```bash
-tail -f /tmp/backend.log
+tail -f /var/log/ceph-hub/backend.log
 ```
 
 Common issues:

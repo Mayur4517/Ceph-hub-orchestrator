@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect } from 'react';
 import {
     Box, Grid, Card, CardContent, Typography, Button, TextField,
@@ -30,14 +31,14 @@ export default function FilesystemTab() {
 
     const loadData = async () => {
         try {
-            const token = localStorage.getItem('token');
+            const token = localStorage.getItem('ceph_hub_jwt');
 
-            const subvolRes = await fetch('/api/client/cephfs/subvolumes', {
+            const subvolRes = await apiFetch('/api/client/cephfs/subvolumes', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             setSubvolumes(await subvolRes.json());
 
-            const nodesRes = await fetch('/api/client/nodes', {
+            const nodesRes = await apiFetch('/api/client/nodes', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             setNodes(await nodesRes.json());
@@ -53,8 +54,8 @@ export default function FilesystemTab() {
         setError('');
 
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch('/api/client/cephfs/subvolumes', {
+            const token = localStorage.getItem('ceph_hub_jwt');
+            const response = await apiFetch('/api/client/cephfs/subvolumes', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

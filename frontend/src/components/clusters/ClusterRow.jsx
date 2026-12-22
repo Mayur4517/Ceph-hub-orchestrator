@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React from 'react';
 import '../../styles/styles.css';
 
@@ -330,7 +331,7 @@ function handleRemoveHost(clusterName, hostname) {
     console.log(`Removing host ${hostname} from ${clusterName}`);
     
     // Call ceph-hub rm-host command
-    fetch('/api/exec/stream', {
+    apiFetch('/api/exec/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState } from 'react';
 import { ClusterTable } from './ClusterTable';
 import { DeleteClusterModal } from './DeleteClusterModal';
@@ -74,7 +75,7 @@ export default function ClusterList() {
     setAuthError(null);
 
     try {
-      const response = await fetch('/api/clusters/fix-auth', {
+      const response = await apiFetch('/api/clusters/fix-auth', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

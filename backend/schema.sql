@@ -23,3 +23,14 @@ CREATE TABLE IF NOT EXISTS clusters (
 -- Optional: Indexes for performance if needed later
 CREATE INDEX IF NOT EXISTS idx_tenants_role ON tenants(role);
 CREATE INDEX IF NOT EXISTS idx_tenants_assigned_cluster ON tenants(assigned_cluster_id);
+
+CREATE TABLE IF NOT EXISTS volumes (
+    id BIGSERIAL PRIMARY KEY,
+    tenant_id VARCHAR(255) NOT NULL REFERENCES tenants(id),
+    cluster_id VARCHAR(255) NOT NULL REFERENCES clusters(id),
+    name TEXT NOT NULL,
+    size BIGINT NOT NULL CHECK (size > 0),
+    status TEXT NOT NULL,
+    device_path TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -12,4 +12,6 @@ scrape_configs:
     metrics_path: /metrics
     http_sd_configs:
       - url: 'http://host.docker.internal:4000/api/prometheus/targets'
+        authorization:
+          credentials_file: /run/secrets/prometheus.token
         refresh_interval: 30s

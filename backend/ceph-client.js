@@ -5,13 +5,13 @@ const path = require('path');
 
 const INVENTORY_FILE = '/root/.ceph-hub-inventory';
 const CREDENTIALS_FILE = '/root/.ceph-hub-credentials';
-const TOKEN_DIR = '/tmp/ceph-hub-tokens';
+const TOKEN_DIR = '/var/lib/ceph-hub/tokens';
 
 // Create token directory if it doesn't exist
-fs.mkdir(TOKEN_DIR, { recursive: true }).catch(console.error);
+fs.mkdir(TOKEN_DIR, { recursive: true, mode: 0o700 }).catch(console.error);
 
 const httpsAgent = new https.Agent({
-    rejectUnauthorized: false // Allow self-signed certificates
+    rejectUnauthorized: true // Private cluster CAs can be supplied via NODE_EXTRA_CA_CERTS
 });
 
 class CephClient {
@@ -111,7 +111,7 @@ class CephClient {
             this.token = String(token).trim();
 
             // Cache token (write string)
-            await fs.writeFile(tokenPath, this.token, 'utf8');
+            await fs.writeFile(tokenPath, this.token, { mode: 0o600 });
 
             return this.token;
         } catch (err) {

@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiFetch.js';
 /**
  * Custom hook for managing cluster data fetching
  * Handles polling and cache management
@@ -13,7 +14,7 @@ export const useClusters = (pollInterval = 5000) => {
   const fetchClusters = useCallback(async () => {
     try {
       // Use cached endpoint for better performance
-      const response = await fetch('/api/cache/overview-all');
+      const response = await apiFetch('/api/cache/overview-all');
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -50,7 +51,7 @@ export const useDeleteCluster = (onSuccess, onError) => {
 
     try {
       const url = `/api/clusters/${clusterName}${cleanDisks ? '?cleanDisks=true' : ''}`;
-      const response = await fetch(url, {
+      const response = await apiFetch(url, {
         method: 'DELETE',
       });
 

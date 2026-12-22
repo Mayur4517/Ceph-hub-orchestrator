@@ -158,7 +158,7 @@ main() {
     fi
     
     # Delete old token to force re-authentication
-    rm -f "/tmp/ceph-hub-tokens/${cluster_name}.token"
+    rm -f "/var/lib/ceph-hub/tokens/${cluster_name}.token"
     log "✓ Cleared old authentication token"
     
     # Test authentication

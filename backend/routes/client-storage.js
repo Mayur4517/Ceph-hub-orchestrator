@@ -4,26 +4,18 @@
 const express = require('express');
 const router = express.Router();
 const { Client: SSHClient } = require('ssh2');
-const { Pool } = require('pg');
+const pool = require('../database');
 const path = require('path');
 const fs = require('fs').promises;
-const { exec } = require('child_process');
+const { execFile } = require('child_process');
 const util = require('util');
-const execPromise = util.promisify(exec);
+const execPromise = util.promisify(execFile);
 
-const pool = new Pool({
-    user: 'postgres',
-    host: 'localhost',
-    database: 'ceph_hub',
-    password: 'postgres',
-    port: 5432,
-});
-
-const SCRIPTS_DIR = '/root/ceph_configuration_scripts';
+const SCRIPTS_DIR = process.env.CEPH_SCRIPTS_DIR || '/root/ceph_configuration_scripts';
 
 // Helper: Execute script on remote node via SSH
-async function executeOnNode(nodeId, scriptContent, args = []) {
-    const nodeResult = await pool.query('SELECT * FROM client_nodes WHERE id = $1', [nodeId]);
+async function executeOnNode(userId, nodeId, scriptContent, args = []) {
+    const nodeResult = await pool.query('SELECT * FROM client_nodes WHERE id = $1 AND user_id = $2', [nodeId, userId]);
     if (nodeResult.rows.length === 0) {
         throw new Error('Client node not found');
     }
@@ -35,8 +27,8 @@ async function executeOnNode(nodeId, scriptContent, args = []) {
 
         conn.on('ready', () => {
             // Upload script and execute
-            const scriptName = `/tmp/ceph_script_${Date.now()}.sh`;
-            const command = `cat > ${scriptName} && chmod +x ${scriptName} && ${scriptName} ${args.join(' ')} && rm ${scriptName}`;
+            const quotedArgs = args.map(arg => "'" + String(arg).replaceAll("'", "'\\''") + "'");
+            const command = ['bash', '-s', '--', ...quotedArgs].join(' ');
 
             conn.exec(command, (err, stream) => {
                 if (err) {
@@ -106,8 +98,7 @@ async function executeOnCluster(clusterId, scriptPath, args = []) {
 
     // For now, assume we can run locally if on same node, otherwise need SSH
     // Since scripts are on admin node, we'll run locally
-    const command = `${scriptPath} ${args.join(' ')}`;
-    const { stdout, stderr } = await execPromise(command);
+    const { stdout, stderr } = await execPromise(scriptPath, args.map(String));
 
     return { stdout, stderr, code: 0 };
 }
@@ -159,14 +150,14 @@ router.post('/nodes/register', async (req, res) => {
         const result = await pool.query(
             `INSERT INTO client_nodes (user_id, cluster_id, ip_address, ssh_user, ssh_password, ssh_key_path, status, node_type)
              VALUES ($1, $2, $3, $4, $5, $6, 'active', $7)
-             RETURNING *`,
+             RETURNING id, ip_address, ssh_user, status, node_type`,
             [userId, clusterId, ip_address, ssh_user, ssh_password, ssh_key_path, node_type || 'client']
         );
 
         // Get NQN from the client
         try {
             const scriptContent = await fs.readFile(path.join(SCRIPTS_DIR, 'client_connect_disk.sh'), 'utf8');
-            const { stdout } = await executeOnNode(result.rows[0].id, scriptContent, ['--get-nqn']);
+            const { stdout } = await executeOnNode(userId, result.rows[0].id, scriptContent, ['--get-nqn']);
             const nqnData = JSON.parse(stdout.trim());
 
             if (nqnData.status === 'success') {
@@ -181,7 +172,7 @@ router.post('/nodes/register', async (req, res) => {
         if (node_type === 'hypervisor') {
             try {
                 const scriptContent = await fs.readFile(path.join(SCRIPTS_DIR, 'hypervisor_detect.sh'), 'utf8');
-                const { stdout } = await executeOnNode(result.rows[0].id, scriptContent, []);
+                const { stdout } = await executeOnNode(userId, result.rows[0].id, scriptContent, []);
                 const hvData = JSON.parse(stdout.trim());
 
                 if (hvData.has_libvirt) {
@@ -255,7 +246,7 @@ router.get('/nodes/:id/vms', async (req, res) => {
         }
 
         const scriptContent = await fs.readFile(path.join(SCRIPTS_DIR, 'client_list_vms.sh'), 'utf8');
-        const { stdout } = await executeOnNode(id, scriptContent, []);
+        const { stdout } = await executeOnNode(userId, id, scriptContent, []);
         const result = JSON.parse(stdout.trim());
 
         res.json({ vms: result.vms || [] });
@@ -281,7 +272,7 @@ router.get('/nodes/:id/vms/:vmId/disks', async (req, res) => {
         // Execute disk info script on the node
         const scriptPath = path.join(SCRIPTS_DIR, 'hypervisor_disk_info.sh');
         const scriptContent = await fs.readFile(scriptPath, 'utf8');
-        const { stdout } = await executeOnNode(id, scriptContent, [vmId]);
+        const { stdout } = await executeOnNode(userId, id, scriptContent, [vmId]);
         const result = JSON.parse(stdout.trim());
         res.json({ disks: result.disks || [] });
     } catch (err) {
@@ -322,7 +313,7 @@ router.post('/nodes/:id/vms/:vmId/attach-disk', async (req, res) => {
             '--user', 'dashboard_client' // Using dashboard_client user from hypervisor
         ];
 
-        const { stdout } = await executeOnNode(id, scriptContent, args);
+        const { stdout } = await executeOnNode(userId, id, scriptContent, args);
         try {
             const result = JSON.parse(stdout.trim());
             if (result.status === 'success') {
@@ -357,7 +348,7 @@ router.get('/nodes/:id/pools/:poolName/images', async (req, res) => {
         const scriptPath = path.join(SCRIPTS_DIR, 'hypervisor_list_rbd_images.sh');
 
         // Execute script
-        const { stdout } = await executeOnNode(id, await fs.readFile(scriptPath, 'utf8'), [poolName]);
+        const { stdout } = await executeOnNode(userId, id, await fs.readFile(scriptPath, 'utf8'), [poolName]);
 
         try {
             const lines = stdout.split('\n');
@@ -405,7 +396,7 @@ router.get('/rbd/pools', async (req, res) => {
             return res.status(404).json({ error: 'Cluster not found' });
         }
         const clusterName = clusterResult.rows[0].name;
-        const { stdout } = await execPromise(`ceph-hub "${clusterName}" "ceph osd pool ls"`);
+        const { stdout } = await execPromise('ceph-hub', [clusterName, 'ceph osd pool ls']);
         const pools = stdout.trim().split('\n').filter(p => p.length > 0);
         res.json(pools);
     } catch (err) {
@@ -424,6 +415,9 @@ router.post('/rbd/images', async (req, res) => {
         if (!poolName || !name || !size || !client_node_id) {
             return res.status(400).json({ error: 'Missing required fields' });
         }
+
+        const node = await pool.query('SELECT id FROM client_nodes WHERE id=$1 AND user_id=$2 AND cluster_id=$3', [client_node_id, userId, clusterId]);
+        if (!node.rowCount) return res.status(404).json({ error: 'Node not found' });
 
         if (protocol === 'native_rbd') {
             // Native RBD mode - create image with Ceph auth, no NVMe-oF
@@ -571,7 +565,7 @@ router.post('/rbd/images/:id/connect-nvme', async (req, res) => {
         // Execute NVMe connect script
         const scriptContent = await fs.readFile(path.join(SCRIPTS_DIR, 'client_nvme_connect.sh'), 'utf8');
         const { stdout } = await executeOnNode(
-            client_node_id,
+            userId, client_node_id,
             scriptContent,
             [image.pool_name, image.image_name, gatewayIP, '4420']
         );
@@ -633,7 +627,7 @@ router.post('/rbd/images/:id/connect', async (req, res) => {
         ];
         if (auto_persist) args.push('--auto-persist');
 
-        const { stdout } = await executeOnNode(image.client_node_id, scriptContent, args);
+        const { stdout } = await executeOnNode(userId, image.client_node_id, scriptContent, args);
         const result = JSON.parse(stdout.trim());
 
         if (result.status !== 'success') {
@@ -721,7 +715,7 @@ router.post('/rbd/images/:id/attach-vm', async (req, res) => {
             '--mon', image.mon_ip || '10.51.240.160'
         ];
 
-        const { stdout } = await executeOnNode(image.client_node_id, scriptContent, args);
+        const { stdout } = await executeOnNode(userId, image.client_node_id, scriptContent, args);
         const result = JSON.parse(stdout.trim());
 
         if (result.status !== 'success') {
@@ -988,7 +982,7 @@ router.post('/cephfs/subvolumes/:id/connect', async (req, res) => {
         ];
         if (auto_persist) args.push('--auto-persist');
 
-        const { stdout } = await executeOnNode(client_node_id, scriptContent, args);
+        const { stdout } = await executeOnNode(userId, client_node_id, scriptContent, args);
         const result = JSON.parse(stdout.trim());
 
         if (result.status !== 'success') {

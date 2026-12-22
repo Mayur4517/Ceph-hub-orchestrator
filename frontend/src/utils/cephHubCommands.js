@@ -1,3 +1,4 @@
+import { apiFetch } from './apiFetch.js';
 /**
  * Utility functions to execute ceph-hub commands via backend API
  * Provides terminal output streaming for provision operations
@@ -69,7 +70,7 @@ export async function executeCephHubCommand(command, args = [], options = {}, on
     onOutput?.(`${'='.repeat(80)}\n`);
 
     // Use streaming endpoint for real-time output
-    const response = await fetch('/api/exec/stream', {
+    const response = await apiFetch('/api/exec/stream', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -255,7 +256,7 @@ export async function applyLabels(params, onOutput, onComplete) {
   onOutput?.(`Resolving hostname for ${hostIp}...\n`);
   
   try {
-    const hostnameResponse = await fetch('/api/exec', {
+    const hostnameResponse = await apiFetch('/api/exec', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -350,7 +351,7 @@ export async function createFromSpec(params, onOutput, onComplete) {
   
   try {
     // Write spec file using backend
-    const writeResponse = await fetch('/api/exec', {
+    const writeResponse = await apiFetch('/api/exec', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -440,7 +441,7 @@ export async function deleteCluster(params, onOutput, onComplete) {
  */
 export async function getRunningClusters() {
   try {
-    const response = await fetch('/api/clusters');
+    const response = await apiFetch('/api/clusters');
     if (!response.ok) {
       throw new Error('Failed to fetch clusters');
     }
@@ -457,7 +458,7 @@ export async function getRunningClusters() {
  */
 export async function getClustersOverview() {
   try {
-    const response = await fetch('/api/cache/overview-all');
+    const response = await apiFetch('/api/cache/overview-all');
     if (!response.ok) {
       throw new Error('Failed to fetch overview');
     }

@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect } from 'react';
 import {
   Box,
@@ -51,7 +52,7 @@ export default function ClusterUtilizationCharts() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const response = await fetch(`/api/metrics/timeseries?timeRange=${timeRange}`);
+        const response = await apiFetch(`/api/metrics/timeseries?timeRange=${timeRange}`);
         const data = await response.json();
         
         // Get unique cluster names

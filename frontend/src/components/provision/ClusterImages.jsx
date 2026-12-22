@@ -1,3 +1,4 @@
+import { apiFetch } from '../../utils/apiFetch.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { Box, Typography, Button, Grid, Chip, IconButton, Collapse, TextField, Checkbox, FormControlLabel, Paper, Alert, Snackbar } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -64,7 +65,7 @@ const ClusterImages = ({ setSummaryContent }) => {
   const fetchImages = async () => {
     setLoading(true);
     try {
-      const response = await fetch('/api/images');
+      const response = await apiFetch('/api/images');
       if (response.ok) {
         const data = await response.json();
         setImages(data);
@@ -120,7 +121,7 @@ const ClusterImages = ({ setSummaryContent }) => {
         };
       }
 
-      const response = await fetch('/api/images', {
+      const response = await apiFetch('/api/images', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -189,7 +190,7 @@ const ClusterImages = ({ setSummaryContent }) => {
       }
 
       // Use streaming execution for real-time output
-      const response = await fetch('/api/exec/stream', {
+      const response = await apiFetch('/api/exec/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -267,7 +268,7 @@ const ClusterImages = ({ setSummaryContent }) => {
   const handleDeleteImage = async (imageName) => {
     if (!confirm(`Delete image "${imageName}"?`)) return;
     try {
-      const response = await fetch(`/api/images/${imageName}`, {
+      const response = await apiFetch(`/api/images/${imageName}`, {
         method: 'DELETE'
       });
 

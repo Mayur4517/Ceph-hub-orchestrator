@@ -54,7 +54,7 @@ echo ""
 
 # Test connectivity to Ceph dashboard
 echo "2. Testing connectivity to Ceph dashboard..."
-if curl -k -s -o /dev/null -w "%{http_code}" "https://${MGR_IP}:8443" | grep -q "200\|401"; then
+if curl -s -o /dev/null -w "%{http_code}" "https://${MGR_IP}:8443" | grep -q "200\|401"; then
     echo "✓ Ceph dashboard is reachable at https://${MGR_IP}:8443"
 else
     echo "✗ Warning: Cannot reach Ceph dashboard at https://${MGR_IP}:8443"
@@ -67,7 +67,7 @@ echo ""
 
 # Get authentication token
 echo "3. Getting authentication token..."
-TOKEN_RESPONSE=$(curl -k -s -X POST "https://${MGR_IP}:8443/api/auth" \
+TOKEN_RESPONSE=$(curl -s -X POST "https://${MGR_IP}:8443/api/auth" \
     -H "Content-Type: application/json" \
     -H "Accept: application/vnd.ceph.api.v1.0+json" \
     -d '{"username": "admin", "password": "admin"}' 2>&1)
@@ -79,8 +79,8 @@ if echo "$TOKEN_RESPONSE" | grep -q "token"; then
     TOKEN=$(echo "$TOKEN_RESPONSE" | python3 -c "import sys, json; print(json.load(sys.stdin).get('token', ''))" 2>/dev/null || echo "")
     
     if [ -n "$TOKEN" ] && [ "$TOKEN" != "None" ]; then
-        mkdir -p /tmp/ceph-hub-tokens
-        echo "$TOKEN" > "/tmp/ceph-hub-tokens/${CLUSTER_NAME}.token"
+        mkdir -p /var/lib/ceph-hub/tokens
+        echo "$TOKEN" > "/var/lib/ceph-hub/tokens/${CLUSTER_NAME}.token"
         echo "✓ Token cached"
     fi
 else

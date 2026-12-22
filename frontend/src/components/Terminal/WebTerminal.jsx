@@ -65,6 +65,7 @@ const WebTerminal = ({ visible, onClose }) => {
     // Connect to backend socket.io
     const socket = io({
       path: '/terminal/socket.io',
+      auth: { token: localStorage.getItem('ceph_hub_jwt') },
       transports: ['websocket', 'polling'],
     });
 

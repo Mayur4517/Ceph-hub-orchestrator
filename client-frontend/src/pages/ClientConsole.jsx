@@ -168,7 +168,9 @@ const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
         const fetchMetrics = async () => {
             try {
                 // Determine API endpoint - use prometheus wrapper or standard metrics
-                const res = await fetch(`/api/metrics/prometheus/${cluster.name}`);
+                const res = await fetch('/api/v1/users/me/metrics', {
+                    headers: { Authorization: `Bearer ${localStorage.getItem('ceph_hub_token')}` }
+                });
                 if (res.ok) {
                     const data = await res.json();
 
@@ -214,7 +216,7 @@ const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
         try {
             const token = localStorage.getItem('ceph_hub_token');
             const res = await fetch('/api/volumes', {
-                headers: { 'x-user-id': user.id } // Using x-user-id for now as per current auth
+                headers: { Authorization: `Bearer ${token}` }
             });
             if (res.ok) {
                 const data = await res.json();
@@ -412,7 +414,7 @@ const ClientConsole = ({ user, cluster, onLogout, toggleTheme, mode }) => {
                 setActiveTab={setActiveTab}
                 onLogout={() => {
                     localStorage.removeItem('ceph_hub_token');
-                    window.location.href = 'http://10.51.241.118:4000/client/';
+                    window.location.href = '/client/';
                 }}
                 user={user}
                 toggleTheme={toggleTheme}
